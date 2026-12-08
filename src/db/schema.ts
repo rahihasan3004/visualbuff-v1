@@ -20,9 +20,9 @@ export const users = pgTable("users", {
   // Admin-granted free access, independent of Stripe.
   compAccess: boolean("comp_access").notNull().default(false),
   stripeCustomerId: text("stripe_customer_id").unique(),
-  // Voice for the user's videos: Voicebox runs free on their PC; ElevenLabs uses their own key
+  // Voice for the user's videos: ElevenLabs uses their own key
   // (encrypted with APP_SECRET, never sent to their AI: the site calls ElevenLabs for them).
-  voiceProvider: text("voice_provider", { enum: ["voicebox", "elevenlabs"] }).notNull().default("voicebox"),
+  voiceProvider: text("voice_provider", { enum: ["voicebox", "elevenlabs"] }).notNull().default("elevenlabs"),
   elevenlabsKey: text("elevenlabs_key"),
   // Version of the computer-setup checklist the user's AI last confirmed (see lib/setup-checklist.ts).
   setupVersion: integer("setup_version").notNull().default(0),

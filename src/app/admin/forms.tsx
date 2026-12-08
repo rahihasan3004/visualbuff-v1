@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { Plan } from "@/db/schema";
-import { publishPlan, resetPassword, savePlan, uploadEngine, type FormState, type ResetState } from "./actions";
+import { resetPassword, savePlan, uploadEngine, type FormState, type ResetState } from "./actions";
 
 function Status({ state }: { state: FormState }) {
   if (state?.error) return <p className="text-sm text-bad">{state.error}</p>;
@@ -109,19 +109,6 @@ export function PlanForm({ plan }: { plan?: Plan }) {
         <Status state={state} />
         <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : plan ? "Save plan" : "Create plan"}</button>
       </div>
-    </form>
-  );
-}
-
-export function PublishPlanButton({ id, published }: { id: string; published: boolean }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(publishPlan, undefined);
-  return (
-    <form action={action} className="flex items-center gap-3">
-      <input type="hidden" name="id" value={id} />
-      <Status state={state} />
-      <button className="btn-ghost !py-1.5 !text-xs" disabled={pending}>
-        {pending ? "Publishing…" : published ? "Re-sync with Stripe" : "Publish to Stripe"}
-      </button>
     </form>
   );
 }

@@ -121,5 +121,5 @@ Write `~/.framewright/setup.json`:
 
 Then call `finish_setup` with a one-line summary (what was installed, anything skipped and why). Tell the user in one or
 two sentences that their computer is ready, and carry on with their video. If something failed twice, don't loop: report
-it to the user plainly, say what it affects (e.g. "no local voice; I can use captions only or your ElevenLabs key"), and
+it to the user plainly, say what it affects (e.g. "no voice-over; I can use captions only or your ElevenLabs key"), and
 continue with what works.

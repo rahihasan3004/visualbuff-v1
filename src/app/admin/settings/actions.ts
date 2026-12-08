@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { getSettings, saveSection } from "@/lib/settings";
-import { connectStripe } from "@/lib/stripe-admin";
 import { baseUrl } from "@/lib/config";
 import { notify } from "@/lib/notify";
 import { connectWhop } from "@/lib/whop";
@@ -48,26 +47,6 @@ export async function saveBrand(_: ActionState, form: FormData): Promise<ActionS
   }
   await saveSection("brand", { name, tagline: str(form, "tagline").slice(0, 120), accent, supportEmail: email, logo, companionPackage: pkg, affiliateUrl });
   return done("Brand saved.");
-}
-
-export async function saveStripe(_: ActionState, form: FormData): Promise<ActionState> {
-  await requireAdmin();
-  const current = (await getSettings()).stripe;
-  const key = str(form, "secretKey");
-  const whsec = str(form, "webhookSecret");
-  if (whsec && !whsec.startsWith("whsec_")) return { error: "The webhook signing secret starts with whsec_." };
-  if (whsec) await saveSection("stripe", { ...current, webhookSecret: whsec });
-  if (!key) return whsec ? done("Webhook secret saved.") : { error: "Paste your Stripe secret key (sk_live_… or sk_test_…)." };
-  if (!/^(sk|rk)_(live|test)_/.test(key)) return { error: "That doesn't look like a Stripe secret key. It starts with sk_live_ or sk_test_." };
-  const r = await connectStripe(key);
-  if (!r.ok) return { error: r.error };
-  return done(r.summary);
-}
-
-export async function disconnectStripe(): Promise<void> {
-  await requireAdmin();
-  await saveSection("stripe", { secretKey: "", webhookSecret: "", webhookEndpointId: "", accountKey: "" });
-  revalidatePath("/", "layout");
 }
 
 export async function saveWhop(_: ActionState, form: FormData): Promise<ActionState> {

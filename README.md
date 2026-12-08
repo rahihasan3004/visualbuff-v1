@@ -4,9 +4,10 @@ A subscription website that lets people make professional videos with **their ow
 
 Customers connect Claude Code, Claude Desktop, Cursor or any MCP-capable AI to your site. They describe a video; their AI
 fetches the right video engine from your site and builds the video **on their own computer**. They pay you one flat monthly
-subscription (Stripe). On first use their AI sets up their computer by itself. It builds in a look from your **style
+subscription (Whop). On first use their AI sets up their computer by itself. It builds in a look from your **style
 library** (or from a reference video or link they send), uses your **resource packs** (sound
-effects, fonts, textures, Lottie) and narrates with Voicebox (free, local) or the customer's own ElevenLabs key. Customers
+effects, fonts, textures, Lottie) and narrates with the customer's own ElevenLabs key (or the ElevenLabs connector in
+their AI app). Customers
 get an MP4 and can ask for an editable project for Premiere Pro, DaVinci Resolve or Final Cut Pro.
 
 You run everything from an **admin panel**: brand, payments, plan, engines, styles, packs, users and analytics.
@@ -44,7 +45,7 @@ You run everything from an **admin panel**: brand, payments, plan, engines, styl
 | [GitHub](https://github.com) | your copy of this code | yes |
 | [Vercel](https://vercel.com) | hosting the website | yes |
 | [Supabase](https://supabase.com) (or Neon) | the database | yes |
-| [Stripe](https://stripe.com) | the subscription | yes, to take payments |
+| [Whop](https://whop.com) | the subscription | yes, to take payments |
 | [npm](https://www.npmjs.com) | publishing the Companion app | yes |
 | Vercel Blob (inside your Vercel project) | style previews, reference videos and resource packs | yes, once you upload videos or packs |
 | [Google Cloud](https://console.cloud.google.com) | "Sign in with Google" | optional |
@@ -121,7 +122,7 @@ Supabase-only security step.
    limited to about 4 MB.
 
 > ⚠️ **Never change `APP_SECRET` after launch.** It encrypts the keys you enter in the admin panel and the ElevenLabs keys
-> your customers save. If it changes, you must re-enter the Stripe and Google keys, and customers must re-enter theirs.
+> your customers save. If it changes, you must re-enter the Whop and Google keys, and customers must re-enter theirs.
 
 ### Lock down Supabase's automatic API (do this once)
 
@@ -160,18 +161,15 @@ Go to **Admin → Settings**. The checklist at the top shows what's left.
 ### Brand
 Site name, tagline, logo (PNG/SVG under 200 KB), accent colour, support email. Changes apply across the site immediately.
 
-### Payments (Stripe)
-1. Stripe must support the **country your business is registered in**.
-2. Start in **test mode**: Stripe Dashboard → Developers → API keys → copy the **Secret key** (`sk_test_…`).
-3. Paste it in Admin → Settings → Payments → **Connect Stripe**. The site checks the key, creates the webhook and turns on
-   the customer billing portal.
-4. **Admin → Plans** → press **Publish to Stripe** on each plan.
+### Payments (Whop)
+TODO: document the Whop setup steps here. The site connects in **Admin → Settings → Payments**, and each plan stores its
+Whop price ID (starts with `plan_`) in **Admin → Plans**.
 
 ### Plan
 One flat plan comes pre-filled: **Unlimited, $5.99 / month**. Edit its name, price and features in **Admin → Plans**.
 Videos render on your customers' own computers, so there are no video limits or credits to manage.
 
-- Changing a price creates a new Stripe price; existing subscribers keep their old price.
+- TODO: explain how changing a plan's price affects existing Whop subscriptions.
 - You can add more plans later, but one is all most sites need.
 
 ### Google sign-in, optional
@@ -216,9 +214,9 @@ to redistribute.
 
 ### What customers get automatically
 - **Computer setup:** the first time their AI connects, it receives a checklist (FFmpeg, Playwright + Chromium, Python with
-  analysis and speech models, Voicebox, yt-dlp) and installs everything itself.
-- **Voice:** Voicebox (free, runs on their PC) by default. Customers who prefer ElevenLabs paste their own API key in their
-  dashboard; it's stored encrypted and never shown to their AI.
+  analysis and speech models, yt-dlp) and installs everything itself.
+- **Voice:** ElevenLabs only. Customers can paste their own API key in their dashboard (stored encrypted and never shown
+  to their AI), or use the ElevenLabs connector in their AI app.
 
 ---
 
@@ -245,11 +243,10 @@ To release an update: bump `"version"` in `companion/package.json` and run `npm 
 ## 8. Test as a customer, then go live
 
 1. Open the site in a private window, create a customer account and choose a plan.
-2. Pay with Stripe's test card `4242 4242 4242 4242`, any future date, any CVC.
+2. TODO: document how to complete a test checkout with Whop.
 3. Dashboard → **Connect your AI**: follow the steps for Claude Code or Claude Desktop, then ask your AI for a short video.
 4. Pick a style from `/styles` and ask for a video in that look.
-5. **Go live:** copy Stripe's **live** secret key (`sk_live_…`) into Settings → Payments. Test and live mode are separate,
-   so press **Publish to Stripe** on the plan again (the site reminds you).
+5. **Go live:** TODO: document switching Whop from test mode to live mode.
 
 ---
 
@@ -263,7 +260,7 @@ To release an update: bump `"version"` in `companion/package.json` and run `npm 
 | Make someone an admin | Admin → Users → **Admin** |
 | Price and plan features | Admin → Plans |
 | New style or pack | Admin → Styles / Packs → upload ZIP, tick Published |
-| Refunds, cancellations, invoices | Stripe Dashboard (customers can also cancel from their dashboard) |
+| Refunds, cancellations, invoices | Whop Dashboard (customers can also cancel from their dashboard) |
 | New engine or version | Admin → Engines → upload ZIP |
 | Roll back an engine | Admin → Engines → **Make current** on an older version |
 
@@ -284,8 +281,8 @@ Before deploying a code change, run locally: `npx tsc --noEmit`, `npx eslint src
 | Locked out of the admin account | Add `ADMIN_EMAILS=you@example.com` in Vercel and redeploy; log in or sign up with that email. Remove it afterwards. |
 | Error "DATABASE_URL is not set" | Add it in Vercel → Settings → Environment Variables, then redeploy. |
 | Database connection errors on Vercel | Use Supabase's **Session pooler** string (port 5432) with `?sslmode=require`, not "Direct connection". The Transaction pooler (6543) freezes pages, so the app switches it to 5432. |
-| Payments go through but subscriptions don't activate | Settings → Payments should show the webhook as set. In Stripe → Developers → Webhooks, the endpoint `https://<your-site>/api/stripe/webhook` should show successful deliveries. Reconnecting Stripe recreates it. |
-| "Stripe isn't connected" after changing `APP_SECRET` | Re-enter all keys in Settings. |
+| Payments go through but subscriptions don't activate | Settings → Payments should show the Whop webhook as set. In Whop → Developer → Webhooks, the endpoint `https://<your-site>/api/whop/webhook` should show successful deliveries. Reconnecting Whop recreates it. |
+| Payments stop working after changing `APP_SECRET` | Re-enter all keys in Settings. |
 | "Uploads are limited to 4 MB" in Styles / Packs | Connect a Vercel Blob store (step 4.6) and redeploy. |
 | `npx <companion> … 404 Not Found` | The Companion isn't published yet, or the name in Admin → Settings → Brand doesn't match npm (step 7). |
 

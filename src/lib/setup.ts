@@ -52,7 +52,7 @@ export async function finishSetup() {
 }
 
 // One flat, low-priced subscription: videos render on the customer's own computer, so there are no
-// usage limits to sell. The Stripe price is created later from Admin → Plans.
+// usage limits to sell. The Whop price is linked later from Admin → Plans.
 export async function seedDefaultPlans() {
   const [{ n }] = await db.select({ n: count() }).from(plans);
   if (n > 0) return;

@@ -8,8 +8,6 @@ import { engineVersions, engines, plans, sessions, users } from "@/db/schema";
 import { randomBytes } from "node:crypto";
 import { hashPassword, requireAdmin } from "@/lib/auth";
 import { filesFromZip, importEngineVersion } from "@/lib/engines";
-import { stripeReady } from "@/lib/settings";
-import { formatPrice, syncPlanToStripe } from "@/lib/stripe-admin";
 
 export type FormState = { ok?: string; error?: string } | undefined;
 
@@ -106,6 +104,11 @@ const money = z
   .regex(/^\d+(\.\d{1,2})?$/, "Price must be a number like 5.99")
   .transform((v) => Math.round(Number(v) * 100));
 
+const formatPrice = (cents: number, currency: string, recurring: boolean, months = 1) => {
+  const amount = new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
+  return recurring ? `${amount} / ${months > 1 ? `${months} months` : "month"}` : amount;
+};
+
 const planSchema = z.object({
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().max(300),
@@ -140,35 +143,10 @@ export async function savePlan(_: FormState, form: FormData): Promise<FormState>
     stripePriceId: d.whopPlanId || null,
   };
   const id = String(form.get("id") ?? "");
-  const [saved] = id
-    ? await db.update(plans).set(values).where(eq(plans.id, id)).returning()
-    : await db.insert(plans).values(values).returning();
-  let note = id ? "Plan saved." : "Plan created.";
-  // Keep Stripe in step once the plan has been published there.
-  if (saved.stripePriceId && (await stripeReady())) {
-    try {
-      const r = await syncPlanToStripe(saved);
-      if (r.replaced) note += " The price changed, so a new Stripe price was created; existing subscribers keep their old price.";
-    } catch (e) {
-      note += ` Stripe update failed: ${e instanceof Error ? e.message : e}`;
-    }
-  }
+  if (id) await db.update(plans).set(values).where(eq(plans.id, id));
+  else await db.insert(plans).values(values);
+  const note = id ? "Plan saved." : "Plan created.";
   revalidatePath("/admin/plans");
   revalidatePath("/pricing");
   return { ok: note };
-}
-
-export async function publishPlan(_: FormState, form: FormData): Promise<FormState> {
-  await requireAdmin();
-  if (!(await stripeReady())) return { error: "Connect Stripe first (Admin → Settings → Payments)." };
-  const [plan] = await db.select().from(plans).where(eq(plans.id, String(form.get("id"))));
-  if (!plan) return { error: "Plan not found" };
-  try {
-    await syncPlanToStripe(plan);
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "Stripe error" };
-  }
-  revalidatePath("/admin/plans");
-  revalidatePath("/pricing");
-  return { ok: "Published to Stripe. Customers can subscribe now." };
 }

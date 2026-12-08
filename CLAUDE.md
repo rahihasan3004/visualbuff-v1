@@ -8,15 +8,15 @@ not a developer unless they say otherwise. Also read `AGENTS.md` before changing
 1. Read `README.md` fully (the installation guide), then `docs/TECHNICAL.md` for technical details.
 2. Work through the README's steps **one at a time**. Say what each step is for in one sentence, do the technical parts
    yourself where you have a terminal, and tell the owner exactly what to click in third-party dashboards (Supabase,
-   Vercel, Stripe, Google Cloud, npm). Wait for them to confirm before moving on.
+   Vercel, Whop, Google Cloud, npm). Wait for them to confirm before moving on.
 3. Ask before anything that costs money, publishes something or can't be undone: deploying, publishing to npm, connecting
-   live Stripe keys.
+   live Whop keys.
 4. Keep a short checklist of what's done so the owner can stop and resume.
 
 ## Secrets: never in chat, never in git
 
 - Never ask the owner to paste API keys, passwords, connection strings or the setup code into the chat.
-- Stripe and Google keys go into **the site's admin panel** (Admin → Settings), where they are encrypted. Customers'
+- Whop and Google keys go into **the site's admin panel** (Admin → Settings), where they are encrypted. Customers'
   own ElevenLabs keys go into their dashboard (also encrypted).
 - `DATABASE_URL`, `APP_SECRET`, `APP_URL` go into **Vercel's Environment Variables**. You may generate `APP_SECRET` in a
   terminal for them to copy, but don't echo existing secrets back.
@@ -28,11 +28,7 @@ not a developer unless they say otherwise. Also read `AGENTS.md` before changing
 - **`APP_SECRET` must never change after launch.** It encrypts admin settings and signs download links.
 - The video engine is licensed to the owner and is not in this repository. Never add it here or publish its contents;
   customers only receive it through the site.
-- Stripe availability depends on the country of the owner's business. If Stripe isn't available to them, say so plainly
-  and suggest they ask an accountant about a company in a supported country; don't suggest workarounds that misrepresent
-  where the business is.
-- Use Stripe **test mode** first; switch to live keys only after a successful test purchase. After switching, plans must be
-  published to Stripe again (the admin panel says so).
+- TODO: document Whop availability for the owner's country and the test-mode → live-mode steps.
 - With Supabase, use the **Session pooler** connection string (port 5432) with `?sslmode=require`, and run the
   row-level-security snippet from the README after the first deploy. The Transaction pooler (6543) froze pages until
   they timed out; `src/db/index.ts` rewrites 6543 to 5432. The session pool's size caps simultaneous functions.
@@ -41,9 +37,9 @@ not a developer unless they say otherwise. Also read `AGENTS.md` before changing
 ## Where things are (for code changes)
 
 - `src/app/`: `admin/` (panel, incl. `styles/`, `packs/`), `setup/` (first-run), `dashboard/`, `pricing/`,
-  `styles/` (public gallery), `api/files` (library files), `api/voice/tts` (ElevenLabs proxy), `api/admin/upload` (Vercel Blob uploads), `api/mcp` (MCP endpoint), `api/stripe/webhook`, `oauth/` and `api/oauth/` (OAuth for AI clients).
+  `styles/` (public gallery), `api/files` (library files), `api/voice/tts` (ElevenLabs proxy), `api/admin/upload` (Vercel Blob uploads), `api/mcp` (MCP endpoint), `oauth/` and `api/oauth/` (OAuth for AI clients).
 - `src/lib/`: `settings.ts` (encrypted admin settings), `mcp-server.ts` (tools the customer's AI gets), `library.ts`
-  (styles, packs), `storage.ts` (Vercel Blob or database), `voice.ts` (Voicebox / ElevenLabs), `stripe*.ts`,
+  (styles, packs), `storage.ts` (Vercel Blob or database), `voice.ts` (ElevenLabs),
   `engines.ts`, `access.ts` (subscription checks), `setup.ts`, `shared-tools.ts` (`SETUP_VERSION`).
 - `shared/framewright-tools/`: guides and scripts every engine gets (editable export, computer setup
   checklist, voice).
@@ -59,5 +55,5 @@ not a developer unless they say otherwise. Also read `AGENTS.md` before changing
 - **Rebrand the Companion's texts**: strings in `companion/index.js` still say
   "Framewright" (customers see them in Claude Desktop). Replace them and publish a new Companion version.
 - **New engines**: upload a skill ZIP in Admin → Engines; tags decide which briefs it's picked for.
-- **Email** (password-reset emails): not built in. Stripe sends payment receipts; password resets are done by the admin
+- **Email** (password-reset emails): not built in. Whop handles payment receipts; password resets are done by the admin
   (Admin → Users → Reset password). Adding email needs a provider such as Resend or Postmark.

@@ -10,7 +10,6 @@ import type { EmailKey, EmailOverride } from "./email-templates";
 
 export type AppSettings = {
   brand: { name: string; tagline: string; accent: string; supportEmail: string; logo: string | null; companionPackage: string; affiliateUrl: string };
-  stripe: { secretKey: string; webhookSecret: string; webhookEndpointId: string; accountKey: string };
   google: { clientId: string; clientSecret: string };
   whop: { apiKey: string; accountId: string; webhookSecret: string; webhookId: string };
   starter: { fonts: number; resources: number };
@@ -31,7 +30,6 @@ function defaults(): AppSettings {
       affiliateUrl: "",
     },
     // Environment variables still work as a fallback (useful for local development).
-    stripe: { secretKey: process.env.STRIPE_SECRET_KEY ?? "", webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? "", webhookEndpointId: "", accountKey: "" },
     google: { clientId: process.env.GOOGLE_CLIENT_ID ?? "", clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "" },
     whop: { apiKey: process.env.WHOP_API_KEY ?? "", accountId: "", webhookSecret: process.env.WHOP_WEBHOOK_SECRET ?? "", webhookId: "" },
     starter: { fonts: 20, resources: 20 },
@@ -115,7 +113,6 @@ export async function getBrand() {
   return (await getSettings()).brand;
 }
 
-export const stripeReady = async () => Boolean((await getSettings()).stripe.secretKey);
 export const whopReady = async () => Boolean((await getSettings()).whop.apiKey);
 export const googleReady = async () => {
   const s = (await getSettings()).google;
