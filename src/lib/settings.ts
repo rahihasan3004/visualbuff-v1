@@ -66,8 +66,11 @@ export async function getSettings(): Promise<AppSettings> {
   const hit = g.__settings;
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
   const out = defaults();
+  let stored = 0;
+  let failed = 0;
   for (const row of await db.select().from(settingsTable)) {
     if (!(row.key in out)) continue;
+    stored++;
     try {
       const saved = JSON.parse(decrypt(row.value));
       const k = row.key as SectionKey;
@@ -76,8 +79,14 @@ export async function getSettings(): Promise<AppSettings> {
       for (const [f, v] of Object.entries(saved)) if (v !== "" && v !== undefined) merged[f] = v;
       (out as Record<string, unknown>)[k] = merged;
     } catch {
-      console.error(`Settings section "${row.key}" could not be decrypted. Was APP_SECRET changed? Re-enter it in the admin panel.`);
+      failed++;
+      console.error(`CRITICAL: Settings decryption failed for section "${row.key}". APP_SECRET may have changed. Re-enter it in the admin panel.`);
     }
+  }
+  // Every stored section failing means APP_SECRET changed: raise an error instead of silently serving defaults,
+  // which the admin panel would then save over the (still recoverable) real config.
+  if (stored > 0 && failed === stored && process.env.NODE_ENV === "production") {
+    throw new Error("Settings could not be decrypted. APP_SECRET may have changed; restore it and redeploy.");
   }
   g.__settings = { at: Date.now(), value: out };
   return out;

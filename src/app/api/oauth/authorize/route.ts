@@ -9,7 +9,8 @@ import { randomToken, sha256 } from "@/lib/crypto";
 // cross-site POST; the Origin check is a second guard against CSRF.
 export async function POST(req: Request) {
   const origin = req.headers.get("origin");
-  if (origin && origin !== new URL(baseUrl()).origin) return new Response("Bad origin", { status: 403 });
+  // Missing Origin fails closed too: a cross-site form POST can omit the header.
+  if (!origin || origin !== new URL(baseUrl()).origin) return new Response("Bad origin", { status: 403 });
 
   const user = await getCurrentUser();
   if (!user) return new Response("Not signed in", { status: 401 });

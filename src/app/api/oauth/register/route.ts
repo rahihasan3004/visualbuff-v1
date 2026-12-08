@@ -2,9 +2,14 @@ import { db } from "@/db";
 import { oauthClients } from "@/db/schema";
 import { randomToken } from "@/lib/crypto";
 import { isAllowedRedirectUri, json, oauthError, preflight } from "@/lib/oauth";
+import { clientIp, overLimit } from "@/lib/rate-limit";
 
 // RFC 7591 dynamic client registration (public clients only, PKCE required).
 export async function POST(req: Request) {
+  // Registration is unauthenticated, so cap it per IP to stop clients being created in bulk.
+  if (await overLimit(`oauth_register:${await clientIp()}`, 5, 60)) {
+    return oauthError("invalid_client_metadata", "Too many registrations. Try again in a minute.", 429);
+  }
   let body: { client_name?: unknown; redirect_uris?: unknown };
   try {
     body = await req.json();

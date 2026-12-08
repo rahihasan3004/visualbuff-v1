@@ -59,9 +59,15 @@ function releaseAfterRequest() {
 export const db: DB = new Proxy({} as DB, {
   get(_, prop) {
     const real = (g.__db ??= create());
-    releaseAfterRequest();
     const value = Reflect.get(real, prop);
-    return typeof value === "function" ? value.bind(real) : value;
+    if (typeof value !== "function") return value;
+    const fn = value.bind(real) as (...args: unknown[]) => unknown;
+    // Only a real query (a thenable builder) holds the function's pool slot; reading helpers must not count.
+    return (...args: unknown[]) => {
+      const result = fn(...args);
+      if (result && typeof (result as { then?: unknown }).then === "function") releaseAfterRequest();
+      return result;
+    };
   },
 });
 export { schema };

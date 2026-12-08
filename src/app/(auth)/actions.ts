@@ -26,7 +26,8 @@ export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
   if (await overLimit(`signup:${await clientIp()}`, 10, 3600)) return { error: "Too many sign-ups from this network. Try again in an hour." };
 
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-  if (existing) return { error: "An account with this email already exists. Log in instead." };
+  // Generic wording on purpose: naming the existing account would let anyone enumerate registered emails.
+  if (existing) return { error: "Couldn't create an account with that email. If you already have one, log in; otherwise try a different email." };
 
   const [user] = await db
     .insert(users)

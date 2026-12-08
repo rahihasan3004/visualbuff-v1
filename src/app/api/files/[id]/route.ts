@@ -34,7 +34,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
     }
   }
   // Previews load dozens at a time on /fonts and /resources, so the browser keeps them.
-  const cache = publicFile && item.kind === "pack" ? "public, max-age=31536000, s-maxage=31536000, immutable" : publicFile ? "public, max-age=300, s-maxage=86400" : file.path.startsWith("preview.") || file.path === "pack.zip" ? "private, max-age=86400" : "private, no-store";
+  const cache = publicFile && item.kind === "pack" ? "public, max-age=31536000, s-maxage=31536000, immutable" : publicFile ? "public, max-age=300, s-maxage=86400" : file.path.startsWith("preview.") || file.path === "pack.zip" ? "private, max-age=3600" : "private, no-store";
   if (file.url) return new Response(null, { status: 302, headers: { location: file.url, "cache-control": cache } });
 
   const bytes = await fileBytes(id);

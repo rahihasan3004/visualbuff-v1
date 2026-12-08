@@ -23,6 +23,7 @@ const FW_HOME = join(homedir(), ".framewright");
 const ENGINES_DIR = resolve(process.env.FRAMEWRIGHT_ENGINES_DIR ?? join(FW_HOME, "engines"));
 const ASSETS_DIR = resolve(process.env.FRAMEWRIGHT_ASSETS_DIR ?? join(FW_HOME, "assets"));
 const MAX_OUTPUT = 30_000;
+const MAX_DOWNLOAD = 500 * 1024 * 1024;
 
 mkdirSync(WORKSPACE, { recursive: true });
 mkdirSync(ENGINES_DIR, { recursive: true });
@@ -77,22 +78,49 @@ function resolvePath(p, { write = false } = {}) {
 // ---------- Commands ----------
 
 const jobs = new Map();
+// Finished jobs are kept only briefly: a long session would otherwise hold every command's output forever.
+const JOB_TTL_MS = 60 * 60_000;
+const MAX_JOBS = 10;
+
+function pruneJobs() {
+  const now = Date.now();
+  for (const [id, job] of jobs) {
+    if (job.done && now - (job.endedAt ?? job.startedAt) > JOB_TTL_MS) jobs.delete(id);
+  }
+  // Map keeps insertion order, so the oldest finished job goes first.
+  for (const job of jobs.values()) {
+    if (jobs.size <= MAX_JOBS) break;
+    if (job.done) jobs.delete(job.id);
+  }
+}
 
 function tail(s) {
   return s.length > MAX_OUTPUT ? `…[${s.length - MAX_OUTPUT} chars truncated]…\n${s.slice(-MAX_OUTPUT)}` : s;
 }
 
+// Strict allowlist: AI-authored commands must never see this process's tokens (the API key stays here).
+const PASSTHROUGH_ENV = ["PATH", "PATHEXT", "SystemRoot", "COMSPEC", "HOME", "USERPROFILE", "TMP", "TEMP", "LANG"];
+function commandEnv() {
+  const env = {};
+  for (const key of PASSTHROUGH_ENV) {
+    if (process.env[key] !== undefined) env[key] = process.env[key];
+  }
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith("FRAMEWRIGHT_") && key !== "FRAMEWRIGHT_API_KEY" && value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 function startProcess(command, cwd) {
   // The API key stays in this process; commands the AI runs never see it.
-  const env = { ...process.env };
-  delete env.FRAMEWRIGHT_API_KEY;
+  const env = commandEnv();
   const child = spawn(command, {
     cwd,
     shell: process.platform === "win32" ? "powershell.exe" : "/bin/bash",
     env,
     windowsHide: true,
   });
-  const job = { id: randomUUID().slice(0, 8), command, cwd, output: "", exitCode: null, done: false, startedAt: Date.now(), child };
+  const job = { id: randomUUID().slice(0, 8), command, cwd, output: "", exitCode: null, done: false, startedAt: Date.now(), endedAt: null, child };
   const append = (d) => {
     job.output += d.toString();
     if (job.output.length > MAX_OUTPUT * 4) job.output = job.output.slice(-MAX_OUTPUT * 2);
@@ -103,16 +131,19 @@ function startProcess(command, cwd) {
     child.on("close", (code) => {
       job.exitCode = code;
       job.done = true;
+      job.endedAt = Date.now();
       res();
     });
     child.on("error", (e) => {
       append(`\n${e.message}`);
       job.exitCode = -1;
       job.done = true;
+      job.endedAt = Date.now();
       res();
     });
   });
   jobs.set(job.id, job);
+  pruneJobs();
   return job;
 }
 
@@ -355,8 +386,30 @@ server.registerTool(
       const dest = resolvePath(path, { write: true });
       const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
       if (!res.ok) return text(`Download failed: ${res.status}`, true);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > 500 * 1024 * 1024) return text("File is larger than 500 MB.", true);
+      // Check the declared size first, then stream with a hard cap, so a huge file can't be buffered into memory.
+      const declared = Number(res.headers.get("content-length"));
+      if (declared && declared > MAX_DOWNLOAD) return text("File is larger than 500 MB.", true);
+      const chunks = [];
+      let total = 0;
+      const reader = res.body?.getReader();
+      if (reader) {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.length;
+          if (total > MAX_DOWNLOAD) {
+            await reader.cancel();
+            return text("File is larger than 500 MB.", true);
+          }
+          chunks.push(Buffer.from(value));
+        }
+      } else {
+        const rest = Buffer.from(await res.arrayBuffer());
+        if (rest.length > MAX_DOWNLOAD) return text("File is larger than 500 MB.", true);
+        chunks.push(rest);
+        total = rest.length;
+      }
+      const buf = Buffer.concat(chunks, total);
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, buf);
       return text(`Saved ${buf.length} bytes to ${dest}`);
@@ -508,9 +561,17 @@ server.registerTool(
     inputSchema: { id: z.string(), stop: z.boolean().default(false) },
   },
   async ({ id, stop }) => {
+    pruneJobs();
     const job = jobs.get(id);
     if (!job) return text(`No job ${id}. Known: ${[...jobs.keys()].join(", ") || "none"}`, true);
-    if (stop && !job.done) job.child.kill();
+    if (stop && !job.done) {
+      // On Windows killing the shell leaves ffmpeg/render children running, so kill the whole tree.
+      if (process.platform === "win32" && job.child.pid) {
+        execFile("taskkill", ["/pid", String(job.child.pid), "/f", "/t"], () => {});
+      } else {
+        job.child.kill();
+      }
+    }
     return text(jobReport(job));
   },
 );
