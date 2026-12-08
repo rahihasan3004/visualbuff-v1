@@ -1,0 +1,74 @@
+import "server-only";
+import { baseUrl } from "./config";
+import { renderEmail, type EmailKey, type EmailVars } from "./email-templates";
+import { getSettings } from "./settings";
+
+// Owner alerts. The keys live in Vercel's environment variables, not the admin settings, because
+// settings are in the database and a "database is down" alert must still send.
+const telegram = () => ({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID });
+const email = () => ({ key: process.env.RESEND_API_KEY, to: process.env.ALERT_EMAIL });
+
+export const notifyChannels = () => ({
+  telegram: Boolean(telegram().token && telegram().chat),
+  email: Boolean(email().key && email().to),
+});
+
+async function post(url: string, init: RequestInit) {
+  const res = await fetch(url, { ...init, method: "POST", signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`${new URL(url).host} said ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
+/** Sends one of the site's emails from the verified domain. Never throws: a failed email must not block the action. */
+export async function sendEmail(key: EmailKey, to: string, vars: EmailVars) {
+  const api = email().key;
+  if (!api) return;
+  try {
+    const { subject, text, html } = renderEmail(key, baseUrl(), vars, (await getSettings()).emails[key]);
+    await post("https://api.resend.com/emails", {
+      headers: { "content-type": "application/json", authorization: `Bearer ${api}` },
+      body: JSON.stringify({ from: "MotionSmith <motionsmith@miftahul.com>", to, subject, text, html }),
+    });
+  } catch (e) {
+    console.error(`Email ${key} not sent:`, e);
+  }
+}
+
+/** Adds someone who ticked "email me updates" to Kit. Never throws. */
+export async function subscribeToUpdates(to: string, name?: string | null) {
+  const key = process.env.KIT_API_KEY;
+  const tag = process.env.KIT_TAG_ID;
+  if (!key || !tag) return;
+  const headers = { "content-type": "application/json", "x-kit-api-key": key };
+  try {
+    await post("https://api.kit.com/v4/subscribers", { headers, body: JSON.stringify({ email_address: to, first_name: name ?? undefined }) });
+    await post(`https://api.kit.com/v4/tags/${tag}/subscribers`, { headers, body: JSON.stringify({ email_address: to }) });
+  } catch (e) {
+    console.error("Kit subscribe failed:", e);
+  }
+}
+
+/** Sends an update to everyone tagged in Kit. Throws so the admin sees why it failed. */
+export async function sendKitBroadcast(subject: string, content: string) {
+  const key = process.env.KIT_API_KEY;
+  const tag = Number(process.env.KIT_TAG_ID);
+  if (!key || !tag) throw new Error("KIT_API_KEY or KIT_TAG_ID isn't set in Vercel.");
+  await post("https://api.kit.com/v4/broadcasts", {
+    headers: { "content-type": "application/json", "x-kit-api-key": key },
+    body: JSON.stringify({ subject, content, public: false, send_at: new Date().toISOString(), subscriber_filter: [{ all: [{ type: "tag", ids: [tag] }] }] }),
+  });
+}
+
+/** Sends to every configured channel and returns how many worked. Never throws: an alert must not break the page. */
+export async function notify(subject: string, text: string) {
+  const { token, chat } = telegram();
+  const { key, to } = email();
+  const json = { "content-type": "application/json" };
+  const sends = [
+    ...(token && chat ? [post(`https://api.telegram.org/bot${token}/sendMessage`, { headers: json, body: JSON.stringify({ chat_id: chat, text: `${subject}\n\n${text}`.slice(0, 4000) }) })] : []),
+    // Resend's shared sender only reaches the address the Resend account signed up with, which is all an owner alert needs.
+    ...(key && to ? [post("https://api.resend.com/emails", { headers: { ...json, authorization: `Bearer ${key}` }, body: JSON.stringify({ from: "MotionSmith <onboarding@resend.dev>", to, subject, text }) })] : []),
+  ];
+  const results = await Promise.allSettled(sends);
+  for (const r of results) if (r.status === "rejected") console.error("Alert not sent:", r.reason);
+  return results.filter((r) => r.status === "fulfilled").length;
+}
