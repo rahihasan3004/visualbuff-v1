@@ -10,7 +10,7 @@ import { EffectFilter } from "@/components/effect-filter";
 import { Magnifier } from "@/components/magnifier";
 import { EFFECT_LABELS, listEffects, type EffectCategory } from "@/lib/effects";
 
-export const metadata: Metadata = { title: "Effects", description: "Motion design effects your AI can apply to videos through the MotionSmith MCP." };
+export const metadata: Metadata = { title: "Effects", description: "Motion design effects your AI can apply to videos through the VisualBuff MCP." };
 
 
 export default async function EffectsPage({ searchParams }: { searchParams: Promise<{ cat?: string }> }) {
@@ -92,7 +92,7 @@ export default async function EffectsPage({ searchParams }: { searchParams: Prom
       )}
       <p className="mt-16 text-xs leading-relaxed text-faint">
         Preview pictures and animation frames are taken from videos by other creators as inspiration only. They are not original videos
-        by MotionSmith and are not offered as such; your AI rebuilds each effect from its written recipe.
+        by VisualBuff and are not offered as such; your AI rebuilds each effect from its written recipe.
       </p>
     </div>
   );

@@ -10,7 +10,7 @@ import { PlanCard, planButton } from "@/components/plan-card";
 import { getSettings } from "@/lib/settings";
 import { startCheckout } from "../dashboard/billing-actions";
 
-export const metadata: Metadata = { title: "Pricing", description: "MotionSmith plans for AI motion design: connect Claude, Cursor or Codex by MCP and make motion graphics videos from $5.96 a month." };
+export const metadata: Metadata = { title: "Pricing", description: "VisualBuff plans for AI motion design: connect Claude, Cursor or Codex by MCP and make motion graphics videos from $5.96 a month." };
 
 export default async function PricingPage() {
   const [user, list, settings, library] = await Promise.all([

@@ -23,10 +23,14 @@ export async function sendEmail(key: EmailKey, to: string, vars: EmailVars) {
   const api = email().key;
   if (!api) return;
   try {
-    const { subject, text, html } = renderEmail(key, baseUrl(), vars, (await getSettings()).emails[key]);
+    const settings = await getSettings();
+    // The owner's brand email wins; the verified sending domain is the fallback.
+    const fromName = settings.brand.name || "VisualBuff";
+    const fromEmail = settings.brand.supportEmail || "hello@visualbuff.akkharlabs.com";
+    const { subject, text, html } = renderEmail(key, baseUrl(), vars, settings.emails[key]);
     await post("https://api.resend.com/emails", {
       headers: { "content-type": "application/json", authorization: `Bearer ${api}` },
-      body: JSON.stringify({ from: "MotionSmith <motionsmith@miftahul.com>", to, subject, text, html }),
+      body: JSON.stringify({ from: `${fromName} <${fromEmail}>`, to, subject, text, html }),
     });
   } catch (e) {
     console.error(`Email ${key} not sent:`, e);
@@ -66,7 +70,7 @@ export async function notify(subject: string, text: string) {
   const sends = [
     ...(token && chat ? [post(`https://api.telegram.org/bot${token}/sendMessage`, { headers: json, body: JSON.stringify({ chat_id: chat, text: `${subject}\n\n${text}`.slice(0, 4000) }) })] : []),
     // Resend's shared sender only reaches the address the Resend account signed up with, which is all an owner alert needs.
-    ...(key && to ? [post("https://api.resend.com/emails", { headers: { ...json, authorization: `Bearer ${key}` }, body: JSON.stringify({ from: "MotionSmith <onboarding@resend.dev>", to, subject, text }) })] : []),
+    ...(key && to ? [post("https://api.resend.com/emails", { headers: { ...json, authorization: `Bearer ${key}` }, body: JSON.stringify({ from: "VisualBuff <onboarding@resend.dev>", to, subject, text }) })] : []),
   ];
   const results = await Promise.allSettled(sends);
   for (const r of results) if (r.status === "rejected") console.error("Alert not sent:", r.reason);

@@ -21,12 +21,12 @@ export type SectionKey = keyof AppSettings;
 function defaults(): AppSettings {
   return {
     brand: {
-      name: "MotionSmith",
+      name: "VisualBuff",
       tagline: "Video engines for your AI",
       accent: "#ff6619",
       supportEmail: "",
       logo: null,
-      companionPackage: "framewright-companion",
+      companionPackage: "visualbuff-companion",
       affiliateUrl: "",
     },
     // Environment variables still work as a fallback (useful for local development).

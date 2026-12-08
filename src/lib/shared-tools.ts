@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// MotionSmith's own engine-independent tools. Guides here are served live through get_guide
+// VisualBuff's own engine-independent tools. Guides here are served live through get_guide
 // (like an engine's reference docs); scripts ship inside every engine bundle under framewright/.
 const DIR = path.join(process.cwd(), "shared", "framewright-tools");
 

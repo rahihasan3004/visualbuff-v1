@@ -53,7 +53,7 @@ export default async function AdminEmails() {
                   <SaveButton>Send me a test</SaveButton>
                 </form>
               </div>
-              <iframe title={`${t.label} preview`} sandbox="" srcDoc={renderEmail(key, baseUrl(), { name: "Miftahul", plan: "Pro", date: "12 December" }, o).html} className="h-[34rem] w-full rounded-lg border border-line bg-black" />
+              <iframe title={`${t.label} preview`} sandbox="" srcDoc={renderEmail(key, baseUrl(), { name: "Alex", plan: "Pro", date: "12 December" }, o).html} className="h-[34rem] w-full rounded-lg border border-line bg-black" />
             </div>
             </div>
           </details>

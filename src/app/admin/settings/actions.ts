@@ -19,7 +19,7 @@ const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
 export async function sendTestAlert(): Promise<ActionState> {
   await requireAdmin();
-  const sent = await notify("MotionSmith test alert", "Your alerts work.");
+  const sent = await notify("VisualBuff test alert", "Your alerts work.");
   return sent ? { ok: `Sent to ${sent} channel${sent > 1 ? "s" : ""}.` } : { error: "Nothing was sent. Check the keys in Vercel and redeploy." };
 }
 

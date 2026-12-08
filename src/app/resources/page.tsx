@@ -9,7 +9,7 @@ import { CopyBlock } from "@/components/copy-block";
 import { parseType, TypeFilter } from "@/components/type-filter";
 import { filesOf, galleryFileUrl, listItems, previewUrls } from "@/lib/library";
 
-export const metadata: Metadata = { title: "Resources", description: "Motion graphics resource packs for AI video projects, available through the MotionSmith MCP." };
+export const metadata: Metadata = { title: "Resources", description: "Motion graphics resource packs for AI video projects, available through the VisualBuff MCP." };
 
 export default async function ResourcesPage({ searchParams }: PageProps<"/resources">) {
   const user = await getCurrentUser();

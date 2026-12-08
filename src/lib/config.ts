@@ -29,4 +29,4 @@ export function adminEmails(): string[] {
 
 // Customer support happens on Discord (no support email yet).
 export const SUPPORT_URL = "https://discord.gg/ZpNtRbZykA";
-export const DEVELOPER = { name: "Miftahul Islam", url: "https://miftahul.com" };
+export const DEVELOPER = { name: "Akkhar Labs", url: "https://visualbuff.akkharlabs.com" };

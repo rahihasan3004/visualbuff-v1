@@ -6,8 +6,8 @@ export const EMAIL_TEMPLATES = {
   welcome: {
     label: "Welcome",
     when: "A new account is created (email or Google).",
-    subject: "{name}, welcome to MotionSmith",
-    heading: "Hi {name}, welcome to MotionSmith",
+    subject: "{name}, welcome to VisualBuff",
+    heading: "Hi {name}, welcome to VisualBuff",
     body: "Your account is ready. Pick a plan, connect your AI, then describe your first video. It renders on your own computer.",
     button: "Connect your AI",
     path: "/docs",
@@ -24,7 +24,7 @@ export const EMAIL_TEMPLATES = {
   planEnded: {
     label: "Plan ended",
     when: "A plan is cancelled, expires or a payment fails.",
-    subject: "Your MotionSmith plan has ended",
+    subject: "Your VisualBuff plan has ended",
     heading: "Your plan has ended, {name}",
     body: "Your access to the library has stopped. Your account is still here, and you can pick a plan any time to continue.",
     button: "Renew your plan",
@@ -33,7 +33,7 @@ export const EMAIL_TEMPLATES = {
   planRenewing: {
     label: "Renewal reminder",
     when: "3 days before a plan renews automatically.",
-    subject: "Your MotionSmith plan renews on {date}",
+    subject: "Your VisualBuff plan renews on {date}",
     heading: "Your plan renews on {date}",
     body: "Hi {name}, this is a reminder that your plan renews automatically on {date}. You don't need to do anything. To change it, open your dashboard.",
     button: "Open your dashboard",
@@ -42,7 +42,7 @@ export const EMAIL_TEMPLATES = {
   planEnding: {
     label: "Ending reminder",
     when: "3 days before a cancelled plan ends.",
-    subject: "Your MotionSmith plan ends on {date}",
+    subject: "Your VisualBuff plan ends on {date}",
     heading: "Your plan ends on {date}",
     body: "Hi {name}, your plan is cancelled and your access stops on {date}. Renew to keep your library.",
     button: "Renew your plan",
@@ -72,6 +72,6 @@ export function renderEmail(key: EmailKey, site: string, vars: EmailVars, overri
   return {
     subject,
     text: `${heading}\n\n${body}\n\n${t.button}: ${url}\n\nNeed help? ${SUPPORT_URL}`,
-    html: `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#000">${emailCard({ site, support: SUPPORT_URL, heading, body, footer: "You got this email because you have a MotionSmith account.", button: { label: t.button, url } })}</body></html>`,
+    html: `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#000">${emailCard({ site, support: SUPPORT_URL, heading, body, footer: "You got this email because you have a VisualBuff account.", button: { label: t.button, url } })}</body></html>`,
   };
 }

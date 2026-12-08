@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { listTutorials } from "@/lib/tutorials";
 import { YouTubeCard } from "@/components/youtube-card";
 
-export const metadata: Metadata = { title: "Tutorials", description: "Tutorials for making motion graphics with AI using MotionSmith, Claude, Cursor and other MCP agents." };
+export const metadata: Metadata = { title: "Tutorials", description: "Tutorials for making motion graphics with AI using VisualBuff, Claude, Cursor and other MCP agents." };
 
 export default async function TutorialsPage() {
   const { folders, videos } = await listTutorials({ published: true });

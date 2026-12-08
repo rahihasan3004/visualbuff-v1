@@ -38,7 +38,7 @@ export async function sendReport(_: ReportState, form: FormData): Promise<Report
     message,
     images: stored.map((s) => s.url ?? `data:image/jpeg;base64,${s.data}`),
   });
-  await notify(`MotionSmith report: ${category}`, `From ${user.email}\n\n${message.slice(0, 1000)}\n\nOpen: ${baseUrl()}/admin/reports`);
+  await notify(`VisualBuff report: ${category}`, `From ${user.email}\n\n${message.slice(0, 1000)}\n\nOpen: ${baseUrl()}/admin/reports`);
   await sendEmail("reportReceived", user.email, { name: user.name });
   return { ok: true };
 }

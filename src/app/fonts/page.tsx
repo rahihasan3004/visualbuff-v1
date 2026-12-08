@@ -9,7 +9,7 @@ import { CopyBlock } from "@/components/copy-block";
 import { parseType, TypeFilter } from "@/components/type-filter";
 import { filesOf, galleryFileUrl, listItems, previewUrls } from "@/lib/library";
 
-export const metadata: Metadata = { title: "Fonts", description: "Open-licence fonts for motion graphics, ready for your AI to use through the MotionSmith MCP." };
+export const metadata: Metadata = { title: "Fonts", description: "Open-licence fonts for motion graphics, ready for your AI to use through the VisualBuff MCP." };
 
 export default async function FontsPage({ searchParams }: PageProps<"/fonts">) {
   const user = await getCurrentUser();

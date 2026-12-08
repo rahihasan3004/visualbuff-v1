@@ -26,7 +26,7 @@ export async function saveEmail(form: FormData) {
 export async function sendTestEmail(form: FormData) {
   await requireAdmin();
   if (!process.env.ALERT_EMAIL) throw new Error("ALERT_EMAIL isn't set in Vercel.");
-  await sendEmail(keyOf(form), process.env.ALERT_EMAIL, { name: "Miftahul", plan: "Pro", date: "12 December" });
+  await sendEmail(keyOf(form), process.env.ALERT_EMAIL, { name: "Alex", plan: "Pro", date: "12 December" });
 }
 
 export async function sendBroadcast(_: { ok?: string; error?: string } | undefined, form: FormData) {
@@ -34,7 +34,7 @@ export async function sendBroadcast(_: { ok?: string; error?: string } | undefin
   const subject = String(form.get("subject") ?? "").trim().slice(0, 150);
   const body = String(form.get("body") ?? "").trim().slice(0, 20000);
   if (!subject || !body || form.get("confirm") !== "on") return { error: "Add a subject and message, then tick the box." };
-  const html = emailCard({ site: baseUrl(), support: SUPPORT_URL, heading: subject, body, footer: "You chose to get MotionSmith updates." });
+  const html = emailCard({ site: baseUrl(), support: SUPPORT_URL, heading: subject, body, footer: "You chose to get VisualBuff updates." });
   try {
     await sendKitBroadcast(subject, html);
     return { ok: "Sent to Kit. Delivery progress shows under Broadcasts in Kit." };

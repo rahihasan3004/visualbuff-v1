@@ -5,7 +5,7 @@ import { getAccess } from "@/lib/access";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { filesOf, findPath, galleryFileUrl, listItems, paletteOf, previewUrls, SHELVES } from "@/lib/library";
 
-export const metadata: Metadata = { title: "Styles", description: "Motion graphics styles your AI can use through the MotionSmith MCP, from SaaS launch videos to Vox-style explainers." };
+export const metadata: Metadata = { title: "Styles", description: "Motion graphics styles your AI can use through the VisualBuff MCP, from SaaS launch videos to Vox-style explainers." };
 
 export default async function StylesPage() {
   const [items, user] = await Promise.all([listItems("style", { published: true }), getCurrentUser()]);

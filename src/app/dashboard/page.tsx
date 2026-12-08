@@ -132,7 +132,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
         <div className="mt-6 grid gap-1.5 sm:grid-cols-3">
           {[
             { n: "1", t: "Create a free Whop account", d: "Whop is our payment partner. Sign up at whop.com with the same email you use here." },
-            { n: "2", t: "Get your link on Whop", d: "Click the button below and copy the link next to MotionSmith (the copy icon on the right)." },
+            { n: "2", t: "Get your link on Whop", d: "Click the button below and copy the link next to VisualBuff (the copy icon on the right)." },
             { n: "3", t: "Share it and get paid", d: "Track clicks and earnings in Whop under Affiliates, then withdraw to your bank from Whop." },
           ].map((s) => (
             <div key={s.n} className="rounded-xl border border-line bg-ink p-4">

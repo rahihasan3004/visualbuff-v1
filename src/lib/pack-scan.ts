@@ -5,7 +5,7 @@ import { VIDEO_TYPES } from "./video-types";
 // Optional manifest.json at the top: { "<family or folder>": { "videoType": "vox", "name": "...", "description": "..." } }
 
 // Shown in Admin → Packs for the owner to paste to any AI.
-export const BULK_ZIP_GUIDE = `Make one ZIP for MotionSmith's bulk import (Admin > Packs). Only include files that may legally be redistributed.
+export const BULK_ZIP_GUIDE = `Make one ZIP for VisualBuff's bulk import (Admin > Packs). Only include files that may legally be redistributed.
 
 Layout (the top folder is optional):
 bundle/

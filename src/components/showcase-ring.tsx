@@ -18,8 +18,8 @@ const media = (q: string) => ({
 });
 const narrowQ = media("(max-width: 639px)");
 const calmQ = media("(prefers-reduced-motion: reduce)");
-// Showcase clips live in Cloudflare R2 (bucket motionsmith-media, free egress), not on Vercel.
-const CLIPS = "https://motionsmith-media.miftahul.com/showcase";
+// Showcase clips live in Cloudflare R2 (free egress), not on Vercel. Override with NEXT_PUBLIC_SHOWCASE_CLIPS_URL.
+const CLIPS = process.env.NEXT_PUBLIC_SHOWCASE_CLIPS_URL ?? "https://visualbuff.akkharlabs.com/showcase";
 
 /**
  * Showcase clips on the inside of a cylinder (CSS 3D): the front card faces the viewer and the outer

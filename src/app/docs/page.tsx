@@ -4,7 +4,7 @@ import { ConnectGuide } from "@/components/connect-guide";
 import { getCurrentUser } from "@/lib/auth";
 import { getBrand } from "@/lib/settings";
 
-export const metadata: Metadata = { title: "Connect your AI", description: "Connect Claude, Claude Code, Codex, Cursor or Antigravity to the MotionSmith MCP and start making motion graphics with AI." };
+export const metadata: Metadata = { title: "Connect your AI", description: "Connect Claude, Claude Code, Codex, Cursor or Antigravity to the VisualBuff MCP and start making motion graphics with AI." };
 
 export default async function DocsPage() {
   const [user, brand] = await Promise.all([getCurrentUser(), getBrand()]);

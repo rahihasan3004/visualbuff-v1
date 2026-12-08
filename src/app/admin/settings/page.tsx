@@ -44,7 +44,7 @@ export default async function AdminSettings(props: PageProps<"/admin/settings">)
       <section className={`card ${welcome ? "border-ember/60" : ""}`}>
         <p className="label">{welcome ? "Welcome! Finish setting up" : "Setup checklist"}</p>
         <ul className="mt-3 space-y-2.5">
-          <Step done={s.brand.name !== "MotionSmith" || Boolean(s.brand.logo)}>Set your site name, logo and colour (Brand, below)</Step>
+          <Step done={s.brand.name !== "VisualBuff" || Boolean(s.brand.logo)}>Set your site name, logo and colour (Brand, below)</Step>
           <Step done={whopOn}>Connect Whop so customers can pay (Payments, below)</Step>
           <Step done={whopOn && Boolean(s.whop.webhookSecret)}>Whop webhook active (automatic once the site is on https)</Step>
           <Step done={priced > 0}>
@@ -61,7 +61,7 @@ export default async function AdminSettings(props: PageProps<"/admin/settings">)
             Publish sound, font, texture or Lottie packs in <Link href="/admin/packs" className="underline">Packs</Link>
           </Step>
           <Step done={googleOn} optional>Let customers sign in with Google (Google sign-in, below)</Step>
-          <Step done={s.brand.companionPackage !== "framewright-companion"} optional>
+          <Step done={s.brand.companionPackage !== "visualbuff-companion"} optional>
             Publish the companion to npm under your own name and enter it in Brand
           </Step>
         </ul>

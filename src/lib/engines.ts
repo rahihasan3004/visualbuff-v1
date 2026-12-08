@@ -130,7 +130,7 @@ export async function buildBundle(slug: string, versionId: string): Promise<Buff
   for (const [dest, file] of Object.entries(SHARED_SCRIPTS)) zip.file(`${slug}/${dest}`, readSharedFile(file));
   zip.file(
     `${slug}/FRAMEWRIGHT.txt`,
-    "Local helper bundle. Instructions (SKILL.md, reference/) are served live through the MotionSmith MCP server.\n",
+    "Local helper bundle. Instructions (SKILL.md, reference/) are served live through the VisualBuff MCP server.\n",
   );
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
