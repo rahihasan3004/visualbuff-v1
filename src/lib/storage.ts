@@ -1,5 +1,5 @@
 import "server-only";
-import { del, put } from "@vercel/blob";
+import { del, get, put } from "@vercel/blob";
 
 // Library files (style previews, reference videos, resource packs) can be large, so they live in
 // Vercel Blob when the project has a Blob store connected: Vercel adds BLOB_READ_WRITE_TOKEN
@@ -96,6 +96,22 @@ export async function storeFile(path: string, body: Buffer, contentType: string)
   return { url: null, data: body.toString("base64") };
 }
 
+/** Private uploads (reports): no public URL, readable only by the server through readStored. */
+export async function storePrivateFile(path: string, body: Buffer, contentType: string): Promise<Stored> {
+  if (blobEnabled()) {
+    try {
+      const r = await put(`library/${path}`, body, { access: "private", addRandomSuffix: true, contentType });
+      return { url: r.url, data: null };
+    } catch (e) {
+      // A Blob store that can't hold private objects must not turn into a public upload: fall back to the database.
+      console.error("Private Blob upload failed; keeping the file in the database instead:", e);
+    }
+  }
+  // The Supabase bucket is public, so a "private" object there would still have a public URL. Fail closed:
+  // keep private uploads in the database instead (nothing can link to them).
+  return { url: null, data: body.toString("base64") };
+}
+
 export async function removeStored(urls: (string | null)[]) {
   const list = urls.filter((u): u is string => Boolean(u));
   const sbKeys = supabaseStorageEnabled() ? list.filter((u) => u.startsWith(sbPublicPrefix())).map((u) => decodeURIComponent(u.slice(sbPublicPrefix().length))) : [];
@@ -128,9 +144,23 @@ export async function deleteSupabaseUpload(key: string) {
   await sb(`object/${SB_BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: [key] }), headers: { "content-type": "application/json" } }).catch(() => {});
 }
 
+const isPrivateBlob = (url: string) => {
+  try {
+    return new URL(url).hostname.endsWith(".private.blob.vercel-storage.com");
+  } catch {
+    return false;
+  }
+};
+
 export async function readStored(file: { url: string | null; data: string | null }): Promise<Buffer> {
   if (file.data !== null) return Buffer.from(file.data, "base64");
   if (!file.url) throw new Error("File has no content");
+  // Private Blobs reject a plain fetch: read them with the store token.
+  if (isPrivateBlob(file.url)) {
+    const blob = await get(file.url, { access: "private", token: process.env.BLOB_READ_WRITE_TOKEN });
+    if (!blob) throw new Error("Stored file is missing");
+    return Buffer.from(await new Response(blob.stream).arrayBuffer());
+  }
   const res = await fetch(file.url);
   if (!res.ok) throw new Error(`Couldn't read ${file.url}: ${res.status}`);
   return Buffer.from(await res.arrayBuffer());

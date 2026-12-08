@@ -4,8 +4,11 @@ import { engineVersions, engines, users } from "@/db/schema";
 import { getAccess } from "@/lib/access";
 import { verifySignature } from "@/lib/crypto";
 import { buildBundle } from "@/lib/engines";
+import { clientIp, overLimit } from "@/lib/rate-limit";
 
 export async function GET(req: Request, ctx: RouteContext<"/api/bundle/[slug]">) {
+  // Building a ZIP is expensive and signed links can be replayed, so cap requests per IP before any work.
+  if (await overLimit(`bundle:${await clientIp()}`, 20, 60)) return new Response("Too many requests", { status: 429, headers: { "retry-after": "60" } });
   const { slug } = await ctx.params;
   const q = new URL(req.url).searchParams;
   const versionId = q.get("v") ?? "";

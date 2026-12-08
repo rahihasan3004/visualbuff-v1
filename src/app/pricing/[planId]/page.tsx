@@ -15,7 +15,18 @@ import { startCheckout } from "../../dashboard/billing-actions";
 
 export const metadata: Metadata = { title: "Choose your styles and effects" };
 
-const thumbs = new Set(readdirSync(join(process.cwd(), "public/effects")).map((f) => f.replace(/\.webp$/, "")));
+// Read lazily and fail closed: the preview pictures are decoration, so if public/effects wasn't traced
+// into this route's bundle (Vercel), the page still renders with effects shown without a thumbnail.
+let thumbs: Set<string> | null = null;
+function effectThumbs() {
+  if (thumbs) return thumbs;
+  try {
+    thumbs = new Set(readdirSync(join(process.cwd(), "public/effects")).map((f) => f.replace(/\.webp$/, "")));
+  } catch {
+    thumbs = new Set();
+  }
+  return thumbs;
+}
 
 // Checkout for a plan with pick limits (Starter): choose the styles and effects first, then go to Whop.
 export default async function PickPage({ params, searchParams }: { params: Promise<{ planId: string }>; searchParams: Promise<{ pick?: string }> }) {
@@ -36,7 +47,7 @@ export default async function PickPage({ params, searchParams }: { params: Promi
   const lists = [
     ...(plan.styleLimit != null ? [{ name: "styles", limit: plan.styleLimit, options: styles.map((s) => ({ slug: s.slug, name: s.name, image: cover(s.id) })) }] : []),
     ...(plan.effectLimit != null
-      ? [{ name: "effects", limit: plan.effectLimit, options: effects.map((e) => ({ slug: e.slug, name: e.name, image: thumbs.has(e.slug) ? `/effects/${e.slug}.webp` : undefined })) }]
+      ? [{ name: "effects", limit: plan.effectLimit, options: effects.map((e) => ({ slug: e.slug, name: e.name, image: effectThumbs().has(e.slug) ? `/effects/${e.slug}.webp` : undefined })) }]
       : []),
   ];
 

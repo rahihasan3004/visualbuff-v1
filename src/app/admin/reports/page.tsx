@@ -36,9 +36,9 @@ export default async function AdminReports() {
           <p className="mt-3 whitespace-pre-wrap text-sm text-muted">{r.message}</p>
           {r.images.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {r.images.map((src, i) => (
-                <a key={src} href={src} target="_blank" rel="noopener noreferrer">
-                  <img src={src} alt={`Screenshot ${i + 1} from ${r.email}`} className="h-32 rounded-lg border border-line object-cover" />
+              {r.images.map((_, i) => (
+                <a key={i} href={`/api/admin/reports/image?id=${r.id}&i=${i}`} target="_blank" rel="noopener noreferrer">
+                  <img src={`/api/admin/reports/image?id=${r.id}&i=${i}`} alt={`Screenshot ${i + 1} from ${r.email}`} loading="lazy" className="h-32 rounded-lg border border-line object-cover" />
                 </a>
               ))}
             </div>

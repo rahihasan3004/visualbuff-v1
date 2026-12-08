@@ -15,6 +15,8 @@ import { ConnectGuide } from "@/components/connect-guide";
 import { openBillingPortal } from "./billing-actions";
 import { disconnectApp, revokeApiKey } from "./key-actions";
 import { NewKeyForm } from "./new-key-form";
+import { VoiceForm } from "./voice-form";
+import { clearElevenLabsKey } from "./voice-actions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -245,6 +247,21 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           )}
         </section>
       </div>
+
+      <section className="panel mt-1.5">
+        <p className="label">Voice-over</p>
+        <p className="mb-4 text-sm text-muted">
+          {user.elevenlabsKey
+            ? "ElevenLabs is connected with your own API key. Paste a new key to replace it."
+            : "Add your ElevenLabs API key so your AI can voice your videos. It is stored encrypted and never shown to your AI."}
+        </p>
+        <VoiceForm />
+        {user.elevenlabsKey && (
+          <form action={clearElevenLabsKey} className="mt-3">
+            <button className="btn-danger btn-sm">Remove key</button>
+          </form>
+        )}
+      </section>
 
       <h2 className="headline mt-20">Connect your AI</h2>
       <div className="mt-6">

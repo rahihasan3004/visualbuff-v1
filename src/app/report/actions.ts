@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { baseUrl } from "@/lib/config";
 import { notify, sendEmail } from "@/lib/notify";
 import { overLimit } from "@/lib/rate-limit";
-import { storeFile } from "@/lib/storage";
+import { storePrivateFile } from "@/lib/storage";
 import { REPORT_CATEGORIES } from "./categories";
 
 export type ReportState = { ok?: boolean; error?: string } | undefined;
@@ -28,8 +28,9 @@ export async function sendReport(_: ReportState, form: FormData): Promise<Report
   const buffers = await Promise.all(files.map(async (f) => Buffer.from(await f.arrayBuffer())));
   if (buffers.some((b) => b.length > MAX_IMAGE || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff)) return { error: "One image couldn't be read. Try a different screenshot." };
 
-  // shortcut: screenshots sit in the public bucket under random addresses like other library files, a private bucket is the upgrade if reports hold sensitive data.
-  const stored = await Promise.all(buffers.map((b) => storeFile(`reports/${randomUUID()}.jpg`, b, "image/jpeg")));
+  // Screenshots can hold customer data, so they are stored privately (never a public URL) and admins read
+  // them through /api/admin/reports/image.
+  const stored = await Promise.all(buffers.map((b) => storePrivateFile(`private/reports/${randomUUID()}.jpg`, b, "image/jpeg")));
   await db.insert(reports).values({
     userId: user.id,
     email: user.email,

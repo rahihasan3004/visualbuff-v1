@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
     "/api/bundle/*": ["./shared/**/*"],
     // The Effects page lists its preview pictures at runtime.
     "/effects": ["./public/effects/*"],
+    // The plan picker lists effect previews at runtime too.
+    "/pricing/[planId]": ["./public/effects/*"],
   },
   // Engine ZIP uploads from the admin panel go through a Server Action.
   // staleTimes.dynamic: revisiting a page within 30 s reuses it instead of waiting on the server.

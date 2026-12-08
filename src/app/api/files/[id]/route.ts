@@ -4,11 +4,14 @@ import { users } from "@/db/schema";
 import { getAccess, packFilter, unlocked } from "@/lib/access";
 import { getCurrentUser, isAdmin } from "@/lib/auth";
 import { fileBytes, isPublicFile, moveToStorage, readFile, verifyFileLink } from "@/lib/library";
+import { clientIp, overLimit } from "@/lib/rate-limit";
 
 // Serves library files. Gallery previews of published items are public; everything else needs an
 // active subscription, shown either by a signed link (made for the subscriber's AI) or by being
 // signed in on the site. Files in Vercel Blob are redirected to; database-stored files are streamed.
 export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
+  // Signed links are cheap to mint but not to serve: cap fetches per IP so they can't be used to hammer storage.
+  if (await overLimit(`files:${await clientIp()}`, 600, 60)) return new Response("Too many requests", { status: 429, headers: { "retry-after": "60" } });
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Not found", { status: 404 });
   const row = await readFile(id);

@@ -29,11 +29,15 @@ export function planForPrice(priceId: string) {
     .limit(1);
 }
 
+// Webhooks can be missed, so a subscription whose paid period ended more than this long ago no longer counts.
+const EXPIRY_GRACE_MS = 2 * 86400_000;
+const withinPaidPeriod = (end: Date | null) => !end || end.getTime() + EXPIRY_GRACE_MS > Date.now();
+
 export async function getAccess(user: Pick<User, "id" | "compAccess">): Promise<Access> {
   const subs = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id)).orderBy(desc(subscriptions.updatedAt));
   // A live plan always wins, so a newer ended membership can't hide it.
   const sub = subs.find((s) => ACTIVE_STATUSES.includes(s.status)) ?? subs[0];
-  const subActive = !!sub && ACTIVE_STATUSES.includes(sub.status);
+  const subActive = !!sub && ACTIVE_STATUSES.includes(sub.status) && withinPaidPeriod(sub.currentPeriodEnd);
   const [plan] = subActive ? await planForPrice(sub.priceId) : [];
 
   const base = { status: sub?.status ?? null, cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false };
@@ -53,6 +57,11 @@ export async function activeSubscriberIds(): Promise<Set<string>> {
 // Slugs the user may use; null means everything. Plans with a pick limit unlock only the user's picks.
 export function unlocked(user: Pick<User, "pickedStyles" | "pickedEffects">, access: Access) {
   const plan = access.source === "subscription" ? access.plan : null;
+  // Fail closed: a subscriber whose price id matches no plan (renamed price, missed webhook) gets nothing
+  // rather than the whole library. Comped users still get everything (their source stays "comp").
+  if (access.source === "subscription" && !plan) {
+    return { styles: new Set<string>(), effects: new Set<string>(), limitedPacks: true };
+  }
   return {
     styles: plan?.styleLimit != null ? new Set(user.pickedStyles) : null,
     effects: plan?.effectLimit != null ? new Set(user.pickedEffects) : null,
