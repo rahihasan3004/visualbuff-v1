@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import JSZip from "jszip";
 import { CopyBlock } from "@/components/copy-block";
@@ -29,33 +29,41 @@ function putWithProgress(url: string, file: Blob, onProgress: (pct: number) => v
   });
 }
 
-// With file storage connected (Vercel Blob or Supabase Storage), the ZIP goes from the browser straight to it (no
-// size limit worth worrying about) and only its address is sent to the server. Without it, the ZIP is posted with the form.
+// The form is bound straight to the Server Action (useActionState returns a real action reference), so a plain HTML
+// post works when JavaScript is disabled or fails. With file storage connected (Vercel Blob or Supabase Storage), the
+// ZIP goes from the browser straight to it (no size limit worth worrying about) and only its address is sent to the
+// server; without storage the ZIP is posted with the form itself.
 function useZipUpload(action: (s: LibraryFormState, f: FormData) => Promise<LibraryFormState>, blob: Upload, maxMb: number) {
+  const [state, formAction, pending] = useActionState<LibraryFormState, FormData>(action, undefined);
   const [progress, setProgress] = useState<number | null>(null);
-  const [state, run, pending] = useActionState<LibraryFormState, FormData>(async (prev, form) => {
-    const file = form.get("zip");
+  const [problem, setProblem] = useState<string>();
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    const form = e.currentTarget;
+    const input = form.elements.namedItem("zip");
+    const file = input instanceof HTMLInputElement ? input.files?.[0] : undefined;
+    if (!file) return; // nothing to upload from the browser: the form posts to the Server Action as-is.
     // Vercel rejects bigger request bodies before the site sees them, which otherwise crashes the page.
-    if (!blob && file instanceof File && file.size > maxMb * 1024 * 1024) {
-      return { error: `This ZIP is ${(file.size / 1024 / 1024).toFixed(1)} MB; without file storage the limit is ${maxMb} MB. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel, redeploy, and upload again.` };
+    if (!blob) {
+      if (file.size > maxMb * 1024 * 1024) {
+        e.preventDefault();
+        setProblem(`This ZIP is ${(file.size / 1024 / 1024).toFixed(1)} MB; without file storage the limit is ${maxMb} MB. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel, redeploy, and upload again.`);
+      }
+      return;
     }
-    if (blob === "supabase" && file instanceof File && file.size > 0) {
-      try {
-        setProgress(0);
+    e.preventDefault();
+    setProblem(undefined);
+    const formData = new FormData(form);
+    try {
+      setProgress(0);
+      if (blob === "supabase") {
         const signed = await signZipUpload(file.name);
         if ("error" in signed) throw new Error(signed.error);
         await putWithProgress(signed.uploadUrl, file, setProgress);
-        form.delete("zip");
-        form.set("uploadKey", signed.key);
-        form.set("uploadSize", String(file.size));
-      } catch (e) {
-        setProgress(null);
-        return { error: `Upload to Supabase Storage failed: ${e instanceof Error ? e.message : e}` };
-      }
-    }
-    if (blob === "blob" && file instanceof File && file.size > 0) {
-      try {
-        setProgress(0);
+        formData.delete("zip");
+        formData.set("uploadKey", signed.key);
+        formData.set("uploadSize", String(file.size));
+      } else {
         const safe = file.name.replace(/[^\w.-]+/g, "-");
         const r = await upload(`uploads/${safe}`, file, {
           access: "public",
@@ -63,25 +71,25 @@ function useZipUpload(action: (s: LibraryFormState, f: FormData) => Promise<Libr
           multipart: file.size > 20 * 1024 * 1024,
           onUploadProgress: (p) => setProgress(p.percentage),
         });
-        form.delete("zip");
-        form.set("blobUrl", r.url);
-      } catch (e) {
-        setProgress(null);
-        return { error: `Upload to Vercel Blob failed: ${e instanceof Error ? e.message : e}` };
+        formData.delete("zip");
+        formData.set("blobUrl", r.url);
       }
+      setProgress(null);
+      startTransition(() => formAction(formData));
+    } catch (err) {
+      setProgress(null);
+      setProblem(`Upload failed: ${err instanceof Error ? err.message : err}`);
     }
-    setProgress(null);
-    return action(prev, form);
-  }, undefined);
+  }
   const label = progress !== null ? `Uploading ${Math.round(progress)}%…` : pending ? "Importing…" : null;
-  return { state, run, busy: pending || progress !== null, label };
+  return { state: problem ? { error: problem } : state, formAction, onSubmit, busy: pending || progress !== null, label };
 }
 
 export function StyleUploadForm({ upload, maxMb }: { upload: Upload; maxMb: number }) {
   const blob = upload;
-  const { state, run, busy, label } = useZipUpload(uploadShelfItem, upload, maxMb);
+  const { state, formAction, onSubmit, busy, label } = useZipUpload(uploadShelfItem, upload, maxMb);
   return (
-    <form action={run} className="grid gap-4 md:grid-cols-2">
+    <form action={formAction} onSubmit={onSubmit} className="grid gap-4 md:grid-cols-2">
       <div className="md:col-span-2">
         <label className="label" htmlFor="zip-style">Style ZIP</label>
         <input id="zip-style" name="zip" type="file" accept=".zip" required className="input file:mr-3 file:rounded-full file:border-0 file:bg-ink-3 file:px-3 file:py-1 file:text-paper" />
@@ -117,9 +125,9 @@ export function StyleUploadForm({ upload, maxMb }: { upload: Upload; maxMb: numb
 
 export function PackUploadForm({ upload, maxMb, categories }: { upload: Upload; maxMb: number; categories: { value: string; label: string }[] }) {
   const blob = upload;
-  const { state, run, busy, label } = useZipUpload(uploadPack, upload, maxMb);
+  const { state, formAction, onSubmit, busy, label } = useZipUpload(uploadPack, upload, maxMb);
   return (
-    <form action={run} className="grid gap-4 md:grid-cols-2">
+    <form action={formAction} onSubmit={onSubmit} className="grid gap-4 md:grid-cols-2">
       <div className="md:col-span-2">
         <label className="label" htmlFor="zip-pack">Pack ZIP</label>
         <input id="zip-pack" name="zip" type="file" accept=".zip" required className="input file:mr-3 file:rounded-full file:border-0 file:bg-ink-3 file:px-3 file:py-1 file:text-paper" />
