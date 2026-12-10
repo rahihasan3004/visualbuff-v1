@@ -4,6 +4,8 @@ import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { effects, libraryItems, pendingMemberships, plans, subscriptions, users, type Plan } from "@/db/schema";
 import { ACTIVE_STATUSES, planForPrice } from "./access";
+import { baseUrl } from "./config";
+import { sign, verifySignature } from "./crypto";
 import { sendEmail } from "./notify";
 import { getSettings, saveSection } from "./settings";
 
@@ -88,15 +90,52 @@ async function userIdByEmail(email: string) {
   return u?.id;
 }
 
-// A paid membership with no site account gets one: Whop already checked the email at checkout.
-// The account has no password, so the customer sets one later or uses the email code (see auth actions).
-async function createVerifiedUser(email: string) {
-  const [created] = await db
-    .insert(users)
-    .values({ email, emailVerified: true, role: "user" })
-    .onConflictDoNothing({ target: users.email })
-    .returning({ id: users.id });
-  return created?.id ?? (await userIdByEmail(email));
+// A direct Whop purchase is held for 24 hours: the buyer taps a signed link, sets a password and the plan turns on.
+const CLAIM_TTL_MS = 24 * 60 * 60_000;
+
+// The claim payload is signed with APP_SECRET, so the site can check a link without a database column.
+function claimToken(membershipId: string, email: string, expiresAt: number) {
+  const payload = Buffer.from(JSON.stringify({ m: membershipId, e: email, x: expiresAt })).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+/** Reads a claim link token. Returns null when it was changed, forged or is older than 24 hours. */
+export function readClaimToken(token: string): { membershipId: string; email: string } | null {
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature || !verifySignature(payload, signature)) return null;
+  try {
+    const { m, e, x } = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { m?: unknown; e?: unknown; x?: unknown };
+    if (typeof m !== "string" || typeof e !== "string" || typeof x !== "number" || x < Date.now()) return null;
+    return { membershipId: m, email: e };
+  } catch {
+    return null;
+  }
+}
+
+/** The pending purchase a claim link points at, or null when it was already claimed. */
+export async function getPendingMembership(membershipId: string, email: string) {
+  const [row] = await db
+    .select()
+    .from(pendingMemberships)
+    .where(and(eq(pendingMemberships.id, membershipId), eq(pendingMemberships.email, email.toLowerCase())));
+  return row ?? null;
+}
+
+// A purchase made straight on Whop has no site account: keep it pending and email a claim link, so the
+// buyer confirms the address and sets a password before any plan turns on. Whop repeats webhooks, so the
+// email goes out once per purchase.
+async function queuePendingClaim(m: Membership, email: string) {
+  const [existing] = await db.select({ data: pendingMemberships.data }).from(pendingMemberships).where(eq(pendingMemberships.id, m.id));
+  const alreadySent = (existing?.data as (Membership & { claimSentAt?: string }) | undefined)?.claimSentAt;
+  const data = { ...m, claimSentAt: alreadySent ?? new Date().toISOString() };
+  await db
+    .insert(pendingMemberships)
+    .values({ id: m.id, email, data, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: pendingMemberships.id, set: { email, data, updatedAt: new Date() } });
+  if (alreadySent) return;
+  const token = claimToken(m.id, email, Date.now() + CLAIM_TTL_MS);
+  const link = `${baseUrl()}/claim?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
+  await sendEmail("claimPurchase", email, { link });
 }
 
 export async function syncMembership(m: Membership) {
@@ -108,14 +147,27 @@ export async function syncMembership(m: Membership) {
   const [sitePlan] = await planForPrice(m.plan.id);
   if (!sitePlan) return;
 
-  // The checkout carries the site user's id; fall back to the Whop account's email.
+  // A checkout from this site carries the user id, which is the only thing trusted then: the Whop account's
+  // email can belong to someone else, so it must never pick a different account.
+  const metadataId = m.metadata?.userId?.trim() || null;
   const email = m.user?.email?.trim().toLowerCase() || null;
   let userId: string | undefined;
-  if (m.metadata?.userId && isUuid(m.metadata.userId)) userId = (await userIdByEmailById(m.metadata.userId));
-  if (!userId && email) userId = await userIdByEmail(email);
-  if (!userId && email) userId = await createVerifiedUser(email);
+  if (metadataId) {
+    if (isUuid(metadataId)) userId = await userIdByEmailById(metadataId);
+    if (!userId) {
+      console.warn(`Whop membership ${m.id} names site user ${metadataId}, who does not exist; not using the email`);
+      return;
+    }
+  } else if (email) {
+    // Bought straight on Whop's store: use the account with this email, or hold the purchase for a claim link.
+    userId = await userIdByEmail(email);
+    if (!userId) {
+      await queuePendingClaim(m, email);
+      return;
+    }
+  }
   if (!userId) {
-    console.warn(`Whop membership ${m.id} has no email, so no site user could be found or created`);
+    console.warn(`Whop membership ${m.id} has no site user id and no email, so it was not synced`);
     return;
   }
   const toDate = (s?: string | null) => (s ? new Date(s) : null);

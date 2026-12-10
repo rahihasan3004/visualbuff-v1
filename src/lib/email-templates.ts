@@ -21,6 +21,15 @@ export const EMAIL_TEMPLATES = {
     button: "Connect your AI",
     path: "/docs",
   },
+  claimPurchase: {
+    label: "Claim a purchase",
+    when: "A plan was bought on Whop with an email that has no account yet.",
+    subject: "Your VisualBuff payment was successful",
+    heading: "Your plan is waiting, {name}",
+    body: "Your payment went through. Click the button to verify your email, create a password and activate your plan. The link works for 24 hours.",
+    button: "Verify my email and activate my plan",
+    path: "/claim",
+  },
   planActive: {
     label: "Plan active",
     when: "A payment turns a plan on.",
@@ -70,7 +79,7 @@ export const EMAIL_TEMPLATES = {
 
 export type EmailKey = keyof typeof EMAIL_TEMPLATES;
 export type EmailOverride = { subject?: string; heading?: string; body?: string };
-export type EmailVars = { name?: string | null; plan?: string; date?: string; code?: string };
+export type EmailVars = { name?: string | null; plan?: string; date?: string; code?: string; link?: string };
 
 export function renderEmail(key: EmailKey, site: string, vars: EmailVars, override: EmailOverride = {}) {
   const t = { ...EMAIL_TEMPLATES[key], ...Object.fromEntries(Object.entries(override).filter(([, v]) => v)) };
@@ -78,7 +87,8 @@ export function renderEmail(key: EmailKey, site: string, vars: EmailVars, overri
   const fill = (s: string) =>
     s.replaceAll("{name}", name).replaceAll("{plan}", vars.plan ?? "your").replaceAll("{date}", vars.date ?? "soon").replaceAll("{code}", vars.code ?? "");
   const [subject, heading, body] = [fill(t.subject), fill(t.heading), fill(t.body)];
-  const url = `${site}${t.path}`;
+  // A claim link carries a token, so the caller can pass the whole address instead of a path.
+  const url = vars.link ?? `${site}${t.path}`;
   return {
     subject,
     text: `${heading}\n\n${body}\n\n${t.button}: ${url}\n\nNeed help? Write to ${SUPPORT_EMAIL}`,
