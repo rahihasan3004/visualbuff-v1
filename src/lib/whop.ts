@@ -139,12 +139,19 @@ async function queuePendingClaim(m: Membership, email: string) {
 }
 
 export async function syncMembership(m: Membership) {
-  if (!m.plan?.id) {
-    console.warn(`Whop membership ${m.id} has no plan`);
-    return;
+  // Whop sends no plan id for a 100% discounted (promo code) payment, so fall back to the default plan.
+  let planId = m.plan?.id;
+  if (!planId) {
+    const [defaultPlan] = await db.select().from(plans).where(eq(plans.active, true)).limit(1);
+    if (!defaultPlan?.stripePriceId) {
+      console.warn(`Whop membership ${m.id} has no plan and no default plan exists`);
+      return;
+    }
+    planId = defaultPlan.stripePriceId;
+    console.warn(`Whop membership ${m.id} has no plan; using default plan ${planId}`);
   }
   // The Whop store also sells other products, and their webhooks arrive here too: only site plans count.
-  const [sitePlan] = await planForPrice(m.plan.id);
+  const [sitePlan] = await planForPrice(planId);
   if (!sitePlan) return;
 
   // A checkout from this site carries the user id, which is the only thing trusted then: the Whop account's
@@ -174,7 +181,7 @@ export async function syncMembership(m: Membership) {
   const values = {
     userId,
     status: m.status,
-    priceId: m.plan.id,
+    priceId: planId,
     currentPeriodStart: toDate(m.renewal_period_start),
     currentPeriodEnd: toDate(m.renewal_period_end),
     cancelAtPeriodEnd: Boolean(m.cancel_at_period_end),
@@ -191,7 +198,7 @@ export async function syncMembership(m: Membership) {
   const isActive = ACTIVE_STATUSES.includes(m.status);
   if (wasActive === isActive) return;
   const [user] = await db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, userId));
-  const [plan] = await db.select({ name: plans.name }).from(plans).where(eq(plans.stripePriceId, m.plan.id));
+  const [plan] = await db.select({ name: plans.name }).from(plans).where(eq(plans.stripePriceId, planId));
   if (user) await sendEmail(isActive ? "planActive" : "planEnded", user.email, { name: user.name, plan: plan?.name });
 }
 
