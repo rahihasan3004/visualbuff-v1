@@ -17,6 +17,9 @@ export type AuthState = { error?: string; message?: string } | undefined;
 const RESEND_COOLDOWN_MS = 3 * 60_000;
 const RESEND_DAILY_MAX = 10;
 
+// The OTP step is off by default. Set REQUIRE_EMAIL_VERIFICATION=true to turn it back on.
+const REQUIRE_EMAIL_VERIFICATION = process.env.REQUIRE_EMAIL_VERIFICATION === "true";
+
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
   password: z.string().min(8, "Password must be at least 8 characters").max(200),
@@ -48,8 +51,8 @@ export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
   // Generic wording on purpose: naming the existing account would let anyone enumerate registered emails.
   if (existing) return { error: "Couldn't create an account with that email. If you already have one, log in; otherwise try a different email." };
 
-  // The account starts unverified. The code goes out by email and works for 15 minutes.
-  const code = randomCode();
+  // Verification is off by default, so the account opens at once. The code flow stays for later.
+  const code = REQUIRE_EMAIL_VERIFICATION ? randomCode() : null;
   const [user] = await db
     .insert(users)
     .values({
@@ -57,17 +60,23 @@ export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
       name,
       passwordHash: await hashPassword(password),
       role: adminEmails().includes(email) ? "admin" : "user",
-      emailVerified: false,
-      verificationToken: sha256(code),
-      verificationTokenExpiresAt: new Date(Date.now() + 15 * 60_000),
-      verificationLastSentAt: new Date(),
+      emailVerified: code === null,
+      verificationToken: code ? sha256(code) : null,
+      verificationTokenExpiresAt: code ? new Date(Date.now() + 15 * 60_000) : null,
+      verificationLastSentAt: code ? new Date() : null,
     })
     .returning();
-  await sendEmail("verifyEmail", user.email, { name: user.name, code });
+  if (code) {
+    // The code goes out by email and works for 15 minutes. The account opens after it is entered.
+    await sendEmail("verifyEmail", user.email, { name: user.name, code });
+    await claimPendingMemberships(user.email);
+    if (form.get("updates") === "on") await subscribeToUpdates(user.email, user.name);
+    redirect(`/verify-email?email=${encodeURIComponent(user.email)}`);
+  }
   await claimPendingMemberships(user.email);
   if (form.get("updates") === "on") await subscribeToUpdates(user.email, user.name);
-  // No session yet: the account opens after the code is entered.
-  redirect(`/verify-email?email=${encodeURIComponent(user.email)}`);
+  await createSession(user.id);
+  redirect("/dashboard");
 }
 
 // Finishes signup: a correct, unexpired code verifies the email and logs the user in.
@@ -131,7 +140,7 @@ export async function login(_: AuthState, form: FormData): Promise<AuthState> {
   if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
     return { error: user && !user.passwordHash ? "This account uses Google sign-in." : "Invalid email or password" };
   }
-  if (!user.emailVerified) return { error: "Please verify your email before logging in." };
+  // Verification is not required: unverified accounts can log in.
   // A purchase made earlier with this email turns on now, even if the signup claim missed it.
   await claimPendingMemberships(user.email);
   await createSession(user.id);

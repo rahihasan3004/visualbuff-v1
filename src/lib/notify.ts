@@ -3,14 +3,19 @@ import { baseUrl } from "./config";
 import { renderEmail, type EmailKey, type EmailVars } from "./email-templates";
 import { getSettings } from "./settings";
 
+// One switch for every outbound message: Resend email, Kit and Telegram alerts.
+// Off unless ENABLE_EMAILS=true. Set it to true when we launch.
+const EMAILS_ENABLED = process.env.ENABLE_EMAILS === "true";
+
 // Owner alerts. The keys live in Vercel's environment variables, not the admin settings, because
 // settings are in the database and a "database is down" alert must still send.
 const telegram = () => ({ token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHAT_ID });
 const email = () => ({ key: process.env.RESEND_API_KEY, to: process.env.ALERT_EMAIL });
 
 export const notifyChannels = () => ({
-  telegram: Boolean(telegram().token && telegram().chat),
-  email: Boolean(email().key && email().to),
+  // Keys can be set while the master switch is off, so show the real sending state.
+  telegram: EMAILS_ENABLED && Boolean(telegram().token && telegram().chat),
+  email: EMAILS_ENABLED && Boolean(email().key && email().to),
 });
 
 async function post(url: string, init: RequestInit) {
@@ -20,6 +25,11 @@ async function post(url: string, init: RequestInit) {
 
 /** Sends one of the site's emails from the verified domain. Never throws: a failed email must not block the action. */
 export async function sendEmail(key: EmailKey, to: string, vars: EmailVars) {
+  if (!EMAILS_ENABLED) {
+    // The subject needs the settings and the template, so the template key is logged instead.
+    console.log(`[EMAIL DISABLED] Would have sent: ${key} to ${to}`);
+    return;
+  }
   const api = email().key;
   if (!api) return;
   try {
@@ -41,6 +51,10 @@ export async function sendEmail(key: EmailKey, to: string, vars: EmailVars) {
 
 /** Adds someone who ticked "email me updates" to Kit. Never throws. */
 export async function subscribeToUpdates(to: string, name?: string | null) {
+  if (!EMAILS_ENABLED) {
+    console.log(`[EMAIL DISABLED] Would have added ${to} to Kit`);
+    return;
+  }
   const key = process.env.KIT_API_KEY;
   const tag = process.env.KIT_TAG_ID;
   if (!key || !tag) return;
@@ -55,6 +69,10 @@ export async function subscribeToUpdates(to: string, name?: string | null) {
 
 /** Sends an update to everyone tagged in Kit. Throws so the admin sees why it failed. */
 export async function sendKitBroadcast(subject: string, content: string) {
+  if (!EMAILS_ENABLED) {
+    console.log(`[EMAIL DISABLED] Would have broadcast: ${subject}`);
+    return;
+  }
   const key = process.env.KIT_API_KEY;
   const tag = Number(process.env.KIT_TAG_ID);
   if (!key || !tag) throw new Error("KIT_API_KEY or KIT_TAG_ID isn't set in Vercel.");
@@ -66,6 +84,10 @@ export async function sendKitBroadcast(subject: string, content: string) {
 
 /** Sends to every configured channel and returns how many worked. Never throws: an alert must not break the page. */
 export async function notify(subject: string, text: string) {
+  if (!EMAILS_ENABLED) {
+    console.log(`[EMAIL DISABLED] Would have notified: ${subject}`);
+    return 0;
+  }
   const { token, chat } = telegram();
   const { key, to } = email();
   const json = { "content-type": "application/json" };
