@@ -17,8 +17,12 @@ export type AuthState = { error?: string; message?: string } | undefined;
 const RESEND_COOLDOWN_MS = 3 * 60_000;
 const RESEND_DAILY_MAX = 10;
 
-// The OTP step is off by default. Set REQUIRE_EMAIL_VERIFICATION=true to turn it back on.
-const REQUIRE_EMAIL_VERIFICATION = process.env.REQUIRE_EMAIL_VERIFICATION === "true";
+// Password signup and login are off: the site uses OAuth (Google) only.
+// Set PASSWORD_AUTH_ENABLED=true to turn them back on.
+const PASSWORD_AUTH_ENABLED: boolean = false;
+
+// The OTP step is not used for OAuth accounts, which are verified by the provider.
+const REQUIRE_EMAIL_VERIFICATION: boolean = false;
 
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
@@ -26,6 +30,7 @@ const credentials = z.object({
 });
 
 export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
+  if (!PASSWORD_AUTH_ENABLED) return { error: "Please use Google to sign in." };
   const parsed = credentials.safeParse({ email: form.get("email"), password: form.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const name = String(form.get("name") ?? "").trim().slice(0, 100) || null;
@@ -130,6 +135,7 @@ export async function resendVerificationCode(email: string): Promise<AuthState> 
 }
 
 export async function login(_: AuthState, form: FormData): Promise<AuthState> {
+  if (!PASSWORD_AUTH_ENABLED) return { error: "Please use Google to sign in." };
   const parsed = credentials.safeParse({ email: form.get("email"), password: form.get("password") });
   if (!parsed.success) return { error: "Invalid email or password" };
   const { email, password } = parsed.data;
