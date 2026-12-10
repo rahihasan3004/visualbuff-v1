@@ -26,7 +26,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/bundle/[slug]">)
     .select({ id: engineVersions.id })
     .from(engineVersions)
     .innerJoin(engines, eq(engines.id, engineVersions.engineId))
-    .where(and(eq(engines.slug, slug), eq(engineVersions.id, versionId)));
+    .where(and(eq(engines.slug, slug), eq(engines.published, true), eq(engineVersions.id, versionId)));
   if (!row) return new Response("Not found", { status: 404 });
 
   const zip = await buildBundle(slug, versionId);

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// MotionSmith Companion: a local stdio MCP server for AI apps (like Claude Desktop) that
-// can't run commands themselves. It proxies the MotionSmith engine tools from the website
+// VisualBuff Companion: a local stdio MCP server for AI apps (like Claude Desktop) that
+// can't run commands themselves. It proxies the VisualBuff engine tools from the website
 // and adds file + command tools scoped to one workspace folder.
 
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { unzipSync } from "fflate";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -16,12 +16,14 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { z } from "zod";
 
 const VERSION = "1.3.0";
-const SITE = (process.env.FRAMEWRIGHT_URL ?? "").replace(/\/$/, "");
-const API_KEY = process.env.FRAMEWRIGHT_API_KEY ?? "";
-const WORKSPACE = resolve(process.env.FRAMEWRIGHT_WORKSPACE ?? join(homedir(), "MotionSmith"));
+// VISUALBUFF_* is the new name; the old FRAMEWRIGHT_* names still work for existing setups.
+const env = (name) => process.env[`VISUALBUFF_${name}`] ?? process.env[`FRAMEWRIGHT_${name}`] ?? "";
+const SITE = env("URL").replace(/\/$/, "");
+const API_KEY = env("API_KEY");
+const WORKSPACE = resolve(env("WORKSPACE") || join(homedir(), "VisualBuff"));
 const FW_HOME = join(homedir(), ".framewright");
-const ENGINES_DIR = resolve(process.env.FRAMEWRIGHT_ENGINES_DIR ?? join(FW_HOME, "engines"));
-const ASSETS_DIR = resolve(process.env.FRAMEWRIGHT_ASSETS_DIR ?? join(FW_HOME, "assets"));
+const ENGINES_DIR = resolve(env("ENGINES_DIR") || join(FW_HOME, "engines"));
+const ASSETS_DIR = resolve(env("ASSETS_DIR") || join(FW_HOME, "assets"));
 const MAX_OUTPUT = 30_000;
 const MAX_DOWNLOAD = 500 * 1024 * 1024;
 
@@ -31,14 +33,14 @@ mkdirSync(ASSETS_DIR, { recursive: true });
 
 const text = (t, isError = false) => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 
-// ---------- Remote MotionSmith tools ----------
+// ---------- Remote VisualBuff tools ----------
 
 let remote = null;
 async function remoteClient() {
   if (remote) return remote;
-  if (!SITE) throw new Error("FRAMEWRIGHT_URL is not set in the companion's env.");
-  if (!API_KEY) throw new Error(`FRAMEWRIGHT_API_KEY is not set. Create one at ${SITE}/dashboard and add it to the companion's env.`);
-  const client = new Client({ name: "motionsmith-companion", version: VERSION });
+  if (!SITE) throw new Error("VISUALBUFF_URL is not set in the companion's env.");
+  if (!API_KEY) throw new Error(`VISUALBUFF_API_KEY is not set. Create one at ${SITE}/dashboard and add it to the companion's env.`);
+  const client = new Client({ name: "visualbuff-companion", version: VERSION });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${SITE}/api/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${API_KEY}` } },
@@ -54,7 +56,7 @@ async function callRemote(name, args = {}) {
     return await client.callTool({ name, arguments: args });
   } catch (err) {
     remote = null;
-    return text(`Could not reach MotionSmith (${SITE}): ${err.message}`, true);
+    return text(`Could not reach VisualBuff (${SITE}): ${err.message}`, true);
   }
 }
 
@@ -67,11 +69,31 @@ function inside(root, p) {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+// Resolves symlinks so a link inside the workspace cannot point outside it. A path that does not exist yet
+// (a new file) is resolved through its parent folder.
+function realPath(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    try {
+      return join(realpathSync(dirname(p)), basename(p));
+    } catch {
+      return p;
+    }
+  }
+}
+
+// The allowed roots are resolved once; their own real paths are what a symlinked target is checked against.
+const REAL_WORKSPACE = realPath(WORKSPACE);
+const REAL_ENGINES = realPath(ENGINES_DIR);
+const REAL_ASSETS = realPath(ASSETS_DIR);
+
 // Relative paths resolve against the workspace. Reads may also target installed engines and packs.
 function resolvePath(p, { write = false } = {}) {
   const full = resolve(isAbsolute(p) ? p : join(WORKSPACE, p));
-  if (inside(WORKSPACE, full)) return full;
-  if (!write && (inside(ENGINES_DIR, full) || inside(ASSETS_DIR, full))) return full;
+  const real = realPath(full);
+  if (inside(REAL_WORKSPACE, real)) return full;
+  if (!write && (inside(REAL_ENGINES, real) || inside(REAL_ASSETS, real))) return full;
   throw new Error(`Path is outside the allowed folders. Workspace: ${WORKSPACE}${write ? "" : `; read-only: ${ENGINES_DIR}, ${ASSETS_DIR}`}`);
 }
 
@@ -106,7 +128,8 @@ function commandEnv() {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   }
   for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith("FRAMEWRIGHT_") && key !== "FRAMEWRIGHT_API_KEY" && value !== undefined) env[key] = value;
+    const ours = key.startsWith("VISUALBUFF_") || key.startsWith("FRAMEWRIGHT_");
+    if (ours && !key.endsWith("_API_KEY") && value !== undefined) env[key] = value;
   }
   return env;
 }
@@ -156,9 +179,9 @@ function jobReport(job) {
 // ---------- Server ----------
 
 const server = new McpServer(
-  { name: "motionsmith-companion", version: VERSION },
+  { name: "visualbuff-companion", version: VERSION },
   {
-    instructions: `MotionSmith Companion. FIRST, whenever the user wants a video (new, resumed or a fix), call start_project with their idea before anything else; its instructions direct the rest (project folder, computer setup with get_setup/finish_setup, styles, effects, sounds, assets, voice). Read reference/*.md files with get_guide. Install engine scripts with install_engine and packs with get_assets.
+    instructions: `VisualBuff Companion. FIRST, whenever the user wants a video (new, resumed or a fix), call start_project with their idea before anything else; its instructions direct the rest (project folder, computer setup with get_setup/finish_setup, styles, effects, sounds, assets, voice). Read reference/*.md files with get_guide. Install engine scripts with install_engine and packs with get_assets.
 When the user gives a video link as a reference, download it with download_video.
 Work inside the workspace folder ${WORKSPACE}: create one subfolder per video project. Use write_file/read_file/list_files for files and run_command for terminal commands (PowerShell on Windows, bash elsewhere).
 For long renders pass background=true and poll with job_status. Installed engines live in ${ENGINES_DIR} and resource packs in ${ASSETS_DIR} (both read-only).`,
@@ -167,7 +190,7 @@ For long renders pass background=true and poll with job_status. Installed engine
 
 server.registerTool(
   "list_engines",
-  { title: "List video engines", description: "List MotionSmith video engines.", inputSchema: {}, annotations: { readOnlyHint: true } },
+  { title: "List video engines", description: "List VisualBuff video engines.", inputSchema: {}, annotations: { readOnlyHint: true } },
   async () => callRemote("list_engines"),
 );
 
@@ -432,7 +455,7 @@ server.registerTool(
     const body = remoteText(res);
     const url = body.match(/https?:\/\/\S+\/api\/bundle\/\S+?(?=["\s]|$)/)?.[0];
     const version = body.match(/ v([0-9A-Za-z.+-]+)\./)?.[1] ?? "latest";
-    if (!url) return text("MotionSmith did not return a download link.", true);
+    if (!url) return text("VisualBuff did not return a download link.", true);
 
     const target = join(ENGINES_DIR, engine, version);
     const root = join(target, engine);
@@ -577,4 +600,4 @@ server.registerTool(
 );
 
 await server.connect(new StdioServerTransport());
-console.error(`MotionSmith Companion ${VERSION} · site ${SITE} · workspace ${WORKSPACE}`);
+console.error(`VisualBuff Companion ${VERSION} · site ${SITE} · workspace ${WORKSPACE}`);

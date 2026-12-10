@@ -14,13 +14,18 @@ const MAX_KEYS = 10;
 export async function createApiKey(_: KeyState, form: FormData): Promise<KeyState> {
   const user = await requireUser("/dashboard");
   const name = String(form.get("name") ?? "").trim().slice(0, 60) || "API key";
-  const [{ n }] = await db
-    .select({ n: count() })
-    .from(apiKeys)
-    .where(and(eq(apiKeys.userId, user.id), isNull(apiKeys.revokedAt)));
-  if (n >= MAX_KEYS) return { error: `You can have up to ${MAX_KEYS} active keys. Revoke one first.` };
   const { key, prefix, hash } = newApiKey();
-  await db.insert(apiKeys).values({ userId: user.id, name, prefix, hash });
+  // Count and insert in one transaction, so two clicks can't pass the limit together.
+  const created = await db.transaction(async (tx) => {
+    const [{ n }] = await tx
+      .select({ n: count() })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.userId, user.id), isNull(apiKeys.revokedAt)));
+    if (n >= MAX_KEYS) return false;
+    await tx.insert(apiKeys).values({ userId: user.id, name, prefix, hash });
+    return true;
+  });
+  if (!created) return { error: `You can have up to ${MAX_KEYS} active keys. Revoke one first.` };
   revalidatePath("/dashboard");
   return { key };
 }

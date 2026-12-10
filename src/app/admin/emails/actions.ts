@@ -19,7 +19,12 @@ export async function saveEmail(form: FormData) {
   await requireAdmin();
   const field = (k: string, max: number) => String(form.get(k) ?? "").trim().slice(0, max);
   const current = (await getSettings()).emails;
-  await saveSection("emails", { ...current, [keyOf(form)]: { subject: field("subject", 150), heading: field("heading", 150), body: field("body", 2000) } });
+  try {
+    await saveSection("emails", { ...current, [keyOf(form)]: { subject: field("subject", 150), heading: field("heading", 150), body: field("body", 2000) } });
+  } catch (e) {
+    console.error("Couldn't save the email template:", e);
+    return;
+  }
   revalidatePath("/admin/emails");
 }
 

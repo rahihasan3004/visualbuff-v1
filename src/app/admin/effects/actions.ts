@@ -33,15 +33,20 @@ export async function saveEffect(form: FormData) {
   const id = String(form.get("id") ?? "");
   const values = fields(form);
   if (!values.name) return;
-  if (id) {
-    await db.update(effects).set({ ...values, updatedAt: new Date() }).where(eq(effects.id, id));
-  } else {
-    const slug = effectSlug(String(form.get("slug") ?? "") || values.name);
-    if (!slug) return;
-    await db
-      .insert(effects)
-      .values({ slug, ...values })
-      .onConflictDoUpdate({ target: effects.slug, set: { ...values, updatedAt: new Date() } });
+  try {
+    if (id) {
+      await db.update(effects).set({ ...values, updatedAt: new Date() }).where(eq(effects.id, id));
+    } else {
+      const slug = effectSlug(String(form.get("slug") ?? "") || values.name);
+      if (!slug) return;
+      await db
+        .insert(effects)
+        .values({ slug, ...values })
+        .onConflictDoUpdate({ target: effects.slug, set: { ...values, updatedAt: new Date() } });
+    }
+  } catch (e) {
+    console.error("Couldn't save the effect:", e);
+    return;
   }
   revalidatePath("/admin/effects");
   revalidatePath("/");
@@ -49,7 +54,12 @@ export async function saveEffect(form: FormData) {
 
 export async function removeEffect(form: FormData) {
   await requireAdmin();
-  await db.delete(effects).where(eq(effects.id, String(form.get("id"))));
+  try {
+    await db.delete(effects).where(eq(effects.id, String(form.get("id"))));
+  } catch (e) {
+    console.error("Couldn't delete the effect:", e);
+    return;
+  }
   revalidatePath("/admin/effects");
   revalidatePath("/");
 }

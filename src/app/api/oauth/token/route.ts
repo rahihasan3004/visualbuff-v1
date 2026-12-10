@@ -34,17 +34,22 @@ async function handleToken(req: Request) {
     const code = p.get("code");
     const verifier = p.get("code_verifier");
     if (!code || !verifier) return oauthError("invalid_request", "code and code_verifier are required");
-    // Delete-on-read makes codes strictly single use.
-    const [row] = await db.delete(oauthCodes).where(eq(oauthCodes.codeHash, sha256(code))).returning();
+    // Read first and check every value, so a bad request never burns a good code.
+    const [row] = await db.select().from(oauthCodes).where(eq(oauthCodes.codeHash, sha256(code)));
+    const redirectUri = p.get("redirect_uri");
     if (
       !row ||
       row.clientId !== clientId ||
       row.expiresAt < new Date() ||
-      (p.get("redirect_uri") && p.get("redirect_uri") !== row.redirectUri) ||
+      (redirectUri !== null && redirectUri !== row.redirectUri) ||
       !pkceMatches(verifier, row.codeChallenge)
     ) {
       return oauthError("invalid_grant", "Authorization code is invalid or expired");
     }
+    // The code is deleted only after every check passes. The delete also makes it single use: if a second
+    // request used it in between, this delete returns nothing and no second token is issued.
+    const [used] = await db.delete(oauthCodes).where(eq(oauthCodes.codeHash, row.codeHash)).returning({ codeHash: oauthCodes.codeHash });
+    if (!used) return oauthError("invalid_grant", "Authorization code is invalid or expired");
     return json(await issueTokenPair(row.userId, clientId));
   }
 

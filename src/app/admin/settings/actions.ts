@@ -45,7 +45,11 @@ export async function saveBrand(_: ActionState, form: FormData): Promise<ActionS
     if (!["image/png", "image/svg+xml", "image/jpeg", "image/webp"].includes(file.type)) return { error: "Logo must be PNG, SVG, JPG or WebP." };
     logo = `data:${file.type};base64,${Buffer.from(await file.arrayBuffer()).toString("base64")}`;
   }
-  await saveSection("brand", { name, tagline: str(form, "tagline").slice(0, 120), accent, supportEmail: email, logo, companionPackage: pkg, affiliateUrl });
+  try {
+    await saveSection("brand", { name, tagline: str(form, "tagline").slice(0, 120), accent, supportEmail: email, logo, companionPackage: pkg, affiliateUrl });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Couldn't save the brand." };
+  }
   return done("Brand saved.");
 }
 
@@ -73,6 +77,10 @@ export async function saveGoogle(_: ActionState, form: FormData): Promise<Action
     return done("Google sign-in turned off.");
   }
   if (clientId && !clientId.endsWith(".apps.googleusercontent.com")) return { error: "The client ID ends with .apps.googleusercontent.com." };
-  await saveSection("google", { clientId: clientId || current.clientId, clientSecret: clientSecret || current.clientSecret });
+  try {
+    await saveSection("google", { clientId: clientId || current.clientId, clientSecret: clientSecret || current.clientSecret });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Couldn't save the Google settings." };
+  }
   return done("Google sign-in saved.");
 }

@@ -4,10 +4,13 @@ import { oauthClients, oauthCodes } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { baseUrl } from "@/lib/config";
 import { randomToken, sha256 } from "@/lib/crypto";
+import { clientIp, overLimit } from "@/lib/rate-limit";
 
 // Consent form target. The session cookie is SameSite=Lax, so it is never sent on a
 // cross-site POST; the Origin check is a second guard against CSRF.
 export async function POST(req: Request) {
+  // Consent can create codes in a loop, so cap it per IP before any database work.
+  if (await overLimit(`oauth-consent:${await clientIp()}`, 20, 60)) return new Response("Too many requests", { status: 429, headers: { "retry-after": "60" } });
   const origin = req.headers.get("origin");
   // Missing Origin fails closed too: a cross-site form POST can omit the header.
   if (!origin || origin !== new URL(baseUrl()).origin) return new Response("Bad origin", { status: 403 });

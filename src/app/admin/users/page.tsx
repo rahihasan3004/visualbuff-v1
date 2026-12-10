@@ -5,7 +5,6 @@ import { plans, subscriptions, users, type Plan } from "@/db/schema";
 import { ACTIVE_STATUSES } from "@/lib/access";
 import { getCurrentUser, isAdmin, requireAdmin } from "@/lib/auth";
 import { setUserFlags } from "../actions";
-import { ResetPasswordButton } from "../forms";
 
 function Toggle({ id, field, value, label }: { id: string; field: string; value: boolean; label: string }) {
   return (
@@ -129,7 +128,6 @@ export default async function AdminUsers(props: PageProps<"/admin/users">) {
                   <div className="flex flex-wrap gap-1.5">
                     <Toggle id={user.id} field="compAccess" value={user.compAccess} label="Comp" />
                     {me?.id !== user.id && <Toggle id={user.id} field="admin" value={isAdmin(user)} label="Admin" />}
-                    {me?.id !== user.id && <ResetPasswordButton id={user.id} />}
                   </div>
                 </td>
                 <td className="text-xs text-muted">{user.voiceProvider === "elevenlabs" && user.elevenlabsKey ? "ElevenLabs (own key)" : "—"}</td>

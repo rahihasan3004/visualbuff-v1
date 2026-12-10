@@ -1,0 +1,1 @@
+ALTER TABLE "engines" ADD CONSTRAINT "engines_current_version_id_engine_versions_id_fk" FOREIGN KEY ("current_version_id") REFERENCES "public"."engine_versions"("id") ON DELETE set null ON UPDATE no action;

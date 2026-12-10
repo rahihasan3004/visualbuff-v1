@@ -68,7 +68,7 @@ const rand = () => crypto.randomUUID().replace(/-/g, "").slice(0, 16);
 
 async function sb(path: string, init: RequestInit) {
   // Node only says "fetch failed"; the real reason (e.g. ENOTFOUND = the address doesn't exist) is in e.cause.
-  const res = await fetch(`${sbUrl()}/storage/v1/${path}`, { ...init, headers: { ...sbHeaders(), ...init.headers } }).catch((e) => {
+  const res = await fetch(`${sbUrl()}/storage/v1/${path}`, { ...init, signal: init.signal ?? AbortSignal.timeout(10000), headers: { ...sbHeaders(), ...init.headers } }).catch((e) => {
     const cause = (e as { cause?: { code?: string; message?: string } }).cause;
     throw new Error(`Couldn't reach Supabase at "${sbUrl()}" (${cause?.code ?? cause?.message ?? (e as Error).message}). Check SUPABASE_URL in Vercel and redeploy.`);
   });
@@ -152,6 +152,8 @@ const isPrivateBlob = (url: string) => {
   }
 };
 
+const MAX_STORED_BYTES = 50 * 1024 * 1024;
+
 export async function readStored(file: { url: string | null; data: string | null }): Promise<Buffer> {
   if (file.data !== null) return Buffer.from(file.data, "base64");
   if (!file.url) throw new Error("File has no content");
@@ -161,7 +163,12 @@ export async function readStored(file: { url: string | null; data: string | null
     if (!blob) throw new Error("Stored file is missing");
     return Buffer.from(await new Response(blob.stream).arrayBuffer());
   }
-  const res = await fetch(file.url);
+  const res = await fetch(file.url, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`Couldn't read ${file.url}: ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
+  // Refuse huge files instead of buffering them into memory (a broken or hostile URL must not kill the function).
+  const length = Number(res.headers.get("content-length"));
+  if (Number.isFinite(length) && length > MAX_STORED_BYTES) throw new Error(`Stored file is larger than 50 MB (${length} bytes).`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_STORED_BYTES) throw new Error("Stored file is larger than 50 MB.");
+  return buf;
 }

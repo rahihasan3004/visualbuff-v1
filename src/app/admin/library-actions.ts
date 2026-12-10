@@ -197,7 +197,8 @@ export async function updateLibraryItem(form: FormData) {
   if (!item) return;
   const sort = Math.trunc(Number(form.get("sort") ?? 0));
   const category = String(form.get("category") ?? "");
-  await db
+  try {
+    await db
     .update(libraryItems)
     .set({
       name: String(form.get("name") ?? "").trim().slice(0, 80) || item.name,
@@ -209,6 +210,10 @@ export async function updateLibraryItem(form: FormData) {
       updatedAt: new Date(),
     })
     .where(eq(libraryItems.id, id));
+  } catch (e) {
+    console.error("Couldn't update the library item:", e);
+    return;
+  }
   refresh(item.kind);
 }
 
@@ -217,6 +222,11 @@ export async function removeLibraryItem(form: FormData) {
   const id = String(form.get("id"));
   const [item] = await db.select({ kind: libraryItems.kind }).from(libraryItems).where(eq(libraryItems.id, id));
   if (!item) return;
-  await deleteItem(id);
+  try {
+    await deleteItem(id);
+  } catch (e) {
+    console.error("Couldn't delete the library item:", e);
+    return;
+  }
   refresh(item.kind);
 }

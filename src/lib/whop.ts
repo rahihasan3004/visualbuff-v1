@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type DB } from "@/db";
 import { effects, libraryItems, pendingMemberships, plans, subscriptions, users, type Plan } from "@/db/schema";
 import { ACTIVE_STATUSES, planForPrice } from "./access";
 import { baseUrl } from "./config";
@@ -22,6 +22,7 @@ export async function whop<T = Record<string, unknown>>(path: string, body?: unk
     method: body ? "POST" : "GET",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(10000),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.error?.message ?? `Whop API error ${res.status}`);
@@ -71,7 +72,7 @@ type Membership = {
   status: string;
   user?: { email?: string | null } | null;
   plan?: { id: string } | null;
-  metadata?: { userId?: string } | null;
+  metadata?: { userId?: string; expectedPlanId?: string } | null;
   renewal_period_start?: string | null;
   renewal_period_end?: string | null;
   cancel_at_period_end?: boolean;
@@ -146,6 +147,13 @@ export async function syncMembership(m: Membership) {
     console.warn(`Whop membership ${m.id} has no plan id, so no access was granted`);
     return;
   }
+  // A checkout from this site names the plan it was made for. A membership for a different plan (an old
+  // link, or a swapped variant) must not turn on the plan the user did not pay for.
+  const expectedPlanId = m.metadata?.expectedPlanId?.trim() || null;
+  if (expectedPlanId && expectedPlanId !== planId) {
+    console.warn(`Whop membership ${m.id} is for plan ${planId}, but the checkout expected ${expectedPlanId}; no access was granted`);
+    return;
+  }
   // The Whop store also sells other products, and their webhooks arrive here too: only site plans count.
   const [sitePlan] = await planForPrice(planId);
   if (!sitePlan) return;
@@ -192,24 +200,22 @@ export async function syncMembership(m: Membership) {
     updatedAt: new Date(),
   };
   const [before] = await db.select({ status: subscriptions.status }).from(subscriptions).where(eq(subscriptions.id, m.id));
-  const save = () =>
-    db.insert(subscriptions).values({ id: m.id, ...values }).onConflictDoUpdate({ target: subscriptions.id, set: values });
-  try {
-    await save();
-  } catch (e) {
-    // One active subscription per user (subscriptions_one_active_idx). A newer active membership takes
-    // over, so the older row is closed instead of the webhook failing.
-    if ((e as { code?: string }).code !== "23505") throw e;
-    console.warn(`Whop membership ${m.id}: user ${userId} already had an active subscription; the older one is closed`);
-    await db
-      .update(subscriptions)
-      .set({ status: "inactive", updatedAt: new Date() })
-      .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
-    await save();
-  }
-  // The payment is attached now, so a pending copy (from before accounts were auto-created) is no longer needed.
-  await db.delete(pendingMemberships).where(eq(pendingMemberships.id, m.id));
-  if (ACTIVE_STATUSES.includes(status)) await fillDefaultPicks(userId, sitePlan);
+  // One transaction: the subscription row, the older row it replaces, the pending row and the picks all change
+  // together, so a failure half-way can't leave a user with two active rows or a deleted pending purchase.
+  await db.transaction(async (tx) => {
+    if (ACTIVE_STATUSES.includes(status)) {
+      // One active subscription per user (subscriptions_one_active_idx). A newer active membership takes over,
+      // so the older row is closed first instead of the insert failing on the unique index.
+      await tx
+        .update(subscriptions)
+        .set({ status: "inactive", updatedAt: new Date() })
+        .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
+    }
+    await tx.insert(subscriptions).values({ id: m.id, ...values }).onConflictDoUpdate({ target: subscriptions.id, set: values });
+    // The payment is attached now, so a pending copy (from before accounts were auto-created) is no longer needed.
+    await tx.delete(pendingMemberships).where(eq(pendingMemberships.id, m.id));
+    if (ACTIVE_STATUSES.includes(status)) await fillDefaultPicks(userId, sitePlan, tx);
+  });
 
   // Only a real change emails the customer, so Whop's repeated webhooks don't.
   const wasActive = ACTIVE_STATUSES.includes(before?.status ?? "");
@@ -222,22 +228,24 @@ export async function syncMembership(m: Membership) {
 
 // Buying straight on Whop (e.g. an affiliate link) skips the site's picker, so a limited plan
 // with no picks gets the newest published styles and effects up to its limits.
-export async function fillDefaultPicks(userId: string, plan: Plan) {
-  const [u] = await db.select({ styles: users.pickedStyles, effects: users.pickedEffects }).from(users).where(eq(users.id, userId));
+type Tx = Parameters<Parameters<DB["transaction"]>[0]>[0];
+
+export async function fillDefaultPicks(userId: string, plan: Plan, tx: Tx) {
+  const [u] = await tx.select({ styles: users.pickedStyles, effects: users.pickedEffects }).from(users).where(eq(users.id, userId));
   if (!u) return;
   const set: { pickedStyles?: string[]; pickedEffects?: string[] } = {};
   if (plan.styleLimit != null && !u.styles.length) {
-    const rows = await db.select({ slug: libraryItems.slug }).from(libraryItems)
+    const rows = await tx.select({ slug: libraryItems.slug }).from(libraryItems)
       .where(and(eq(libraryItems.kind, "style"), eq(libraryItems.published, true)))
       .orderBy(desc(libraryItems.createdAt)).limit(plan.styleLimit);
     set.pickedStyles = rows.map((r) => r.slug);
   }
   if (plan.effectLimit != null && !u.effects.length) {
-    const rows = await db.select({ slug: effects.slug }).from(effects)
+    const rows = await tx.select({ slug: effects.slug }).from(effects)
       .where(eq(effects.published, true)).orderBy(desc(effects.createdAt)).limit(plan.effectLimit);
     set.pickedEffects = rows.map((r) => r.slug);
   }
-  if (Object.keys(set).length) await db.update(users).set(set).where(eq(users.id, userId));
+  if (Object.keys(set).length) await tx.update(users).set(set).where(eq(users.id, userId));
 }
 
 // Called right after an account is created: turns on any Whop purchase made earlier with this email.

@@ -1,10 +1,10 @@
-# motionsmith-companion
+# visualbuff-companion
 
-Local MCP server that lets Claude Desktop (and other chat apps without terminal access) make videos with MotionSmith.
+Local MCP server that lets Claude Desktop (and other chat apps without terminal access) make videos with VisualBuff.
 
-It connects to your MotionSmith account with an API key and gives the AI:
+It connects to your VisualBuff account with an API key and gives the AI:
 
-- the MotionSmith tools (`list_engines`, `start_project`, `get_guide`, `list_styles`, `get_style`,
+- the VisualBuff tools (`list_engines`, `start_project`, `get_guide`, `list_styles`, `get_style`,
   `list_effects`, `get_effect`, `get_sound_guide`, `find_sounds`, `get_setup`, `finish_setup`, `get_voice`, `account_status`)
 - `install_engine`: downloads an engine's helper scripts to `~/.framewright/engines`
 - `get_assets`: installs the site's resource packs (sound effects, fonts, textures, Lottie) once into `~/.framewright/assets`
@@ -22,13 +22,13 @@ Requires Node.js 20+. In Claude Desktop → Settings → Developer → Edit Conf
 ```json
 {
   "mcpServers": {
-    "motionsmith": {
+    "visualbuff": {
       "command": "npx",
-      "args": ["-y", "motionsmith-companion"],
+      "args": ["-y", "visualbuff-companion"],
       "env": {
-        "FRAMEWRIGHT_URL": "https://motionsmith.miftahul.com",
-        "FRAMEWRIGHT_API_KEY": "fw_...",
-        "FRAMEWRIGHT_WORKSPACE": "C:\\Users\\you\\Videos\\MotionSmith"
+        "VISUALBUFF_URL": "https://visualbuff.akkharlabs.com",
+        "VISUALBUFF_API_KEY": "fw_...",
+        "VISUALBUFF_WORKSPACE": "C:\\Users\\you\\Videos\\VisualBuff"
       }
     }
   }

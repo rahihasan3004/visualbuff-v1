@@ -4,9 +4,8 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { engineVersions, engines, plans, sessions, users } from "@/db/schema";
-import { randomBytes } from "node:crypto";
-import { hashPassword, requireAdmin } from "@/lib/auth";
+import { engineVersions, engines, plans, users } from "@/db/schema";
+import { requireAdmin } from "@/lib/auth";
 import { filesFromZip, importEngineVersion } from "@/lib/engines";
 
 export type FormState = { ok?: string; error?: string } | undefined;
@@ -46,15 +45,20 @@ export async function uploadEngine(_: FormState, form: FormData): Promise<FormSt
 export async function updateEngine(form: FormData) {
   await requireAdmin();
   const id = String(form.get("id"));
-  await db
-    .update(engines)
-    .set({
-      name: String(form.get("name") ?? "").trim() || undefined,
-      description: String(form.get("description") ?? "").trim(),
-      tags: list(form.get("tags")),
-      published: form.get("published") === "on",
-    })
-    .where(eq(engines.id, id));
+  try {
+    await db
+      .update(engines)
+      .set({
+        name: String(form.get("name") ?? "").trim() || undefined,
+        description: String(form.get("description") ?? "").trim(),
+        tags: list(form.get("tags")),
+        published: form.get("published") === "on",
+      })
+      .where(eq(engines.id, id));
+  } catch (e) {
+    console.error("Couldn't update the engine:", e);
+    return;
+  }
   revalidatePath("/admin/engines");
   revalidatePath("/");
 }
@@ -67,7 +71,14 @@ export async function setCurrentVersion(form: FormData) {
     .select({ id: engineVersions.id })
     .from(engineVersions)
     .where(and(eq(engineVersions.id, versionId), eq(engineVersions.engineId, engineId)));
-  if (v) await db.update(engines).set({ currentVersionId: v.id }).where(eq(engines.id, engineId));
+  if (v) {
+    try {
+      await db.update(engines).set({ currentVersionId: v.id }).where(eq(engines.id, engineId));
+    } catch (e) {
+      console.error("Couldn't set the current engine version:", e);
+      return;
+    }
+  }
   revalidatePath("/admin/engines");
 }
 
@@ -78,22 +89,15 @@ export async function setUserFlags(form: FormData) {
   const id = String(form.get("id"));
   const field = String(form.get("field"));
   const value = form.get("value") === "true";
-  if (field === "compAccess") await db.update(users).set({ compAccess: value }).where(eq(users.id, id));
-  // Admins can't demote themselves, so the panel can't lock everyone out.
-  if (field === "admin" && id !== admin.id) await db.update(users).set({ role: value ? "admin" : "user" }).where(eq(users.id, id));
+  try {
+    if (field === "compAccess") await db.update(users).set({ compAccess: value }).where(eq(users.id, id));
+    // Admins can't demote themselves, so the panel can't lock everyone out.
+    if (field === "admin" && id !== admin.id) await db.update(users).set({ role: value ? "admin" : "user" }).where(eq(users.id, id));
+  } catch (e) {
+    console.error("Couldn't change the user flags:", e);
+    return;
+  }
   revalidatePath("/admin/users");
-}
-
-export type ResetState = { password?: string; error?: string } | undefined;
-
-// There is no email delivery, so the admin can issue a temporary password and pass it on.
-export async function resetPassword(_: ResetState, form: FormData): Promise<ResetState> {
-  await requireAdmin();
-  const id = String(form.get("id"));
-  const temp = randomBytes(9).toString("base64url");
-  await db.update(users).set({ passwordHash: await hashPassword(temp) }).where(eq(users.id, id));
-  await db.delete(sessions).where(eq(sessions.userId, id));
-  return { password: temp };
 }
 
 // ---- Plans ----
@@ -148,8 +152,14 @@ export async function savePlan(_: FormState, form: FormData): Promise<FormState>
     stripePriceId: d.whopPlanId || null,
   };
   const id = String(form.get("id") ?? "");
-  if (id) await db.update(plans).set(values).where(eq(plans.id, id));
-  else await db.insert(plans).values(values);
+  try {
+    if (id) await db.update(plans).set(values).where(eq(plans.id, id));
+    else await db.insert(plans).values(values);
+  } catch (e) {
+    // stripe_price_id is unique: the same Whop price can't belong to two plans.
+    if ((e as { code?: string }).code === "23505") return { error: "That Whop price is already used by another plan." };
+    return { error: e instanceof Error ? e.message : "Could not save the plan." };
+  }
   const note = id ? "Plan saved." : "Plan created.";
   revalidatePath("/admin/plans");
   revalidatePath("/pricing");

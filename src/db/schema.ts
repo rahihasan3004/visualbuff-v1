@@ -1,3 +1,4 @@
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   pgTable,
   text,
@@ -39,6 +40,8 @@ export const users = pgTable("users", {
   pickedEffects: jsonb("picked_effects").$type<string[]>().notNull().default([]),
   // Whop username used as their affiliate code (?a=), saved so their link stays on the dashboard.
   affiliateCode: text("affiliate_code"),
+  // Set while a Whop checkout is being created, so a double click cannot open (and pay) two checkouts.
+  checkoutLockedUntil: timestamp("checkout_locked_until", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -109,7 +112,8 @@ export const engines = pgTable("engines", {
   description: text("description").notNull().default(""),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
   published: boolean("published").notNull().default(false),
-  currentVersionId: uuid("current_version_id"),
+  // Deferred callback: engine_versions is defined below, so the reference is read later.
+  currentVersionId: uuid("current_version_id").references((): AnyPgColumn => engineVersions.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

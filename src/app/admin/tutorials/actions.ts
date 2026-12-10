@@ -25,8 +25,13 @@ export async function saveTutorial(form: FormData) {
   if (!title || !video) return;
   const folder = String(form.get("folderId") ?? "");
   const values = { title, youtubeId: video, folderId: folder || null, sort: sortOf(form), published: form.get("published") === "on" };
-  if (id) await db.update(tutorials).set(values).where(eq(tutorials.id, id));
-  else await db.insert(tutorials).values(values);
+  try {
+    if (id) await db.update(tutorials).set(values).where(eq(tutorials.id, id));
+    else await db.insert(tutorials).values(values);
+  } catch (e) {
+    console.error("Couldn't save the tutorial:", e);
+    return;
+  }
   refresh();
 }
 
@@ -41,8 +46,13 @@ export async function saveFolder(form: FormData) {
   const id = String(form.get("id") ?? "");
   const name = String(form.get("name") ?? "").trim().slice(0, 80);
   if (!name) return;
-  if (id) await db.update(tutorialFolders).set({ name, sort: sortOf(form) }).where(eq(tutorialFolders.id, id));
-  else await db.insert(tutorialFolders).values({ name, sort: sortOf(form) });
+  try {
+    if (id) await db.update(tutorialFolders).set({ name, sort: sortOf(form) }).where(eq(tutorialFolders.id, id));
+    else await db.insert(tutorialFolders).values({ name, sort: sortOf(form) });
+  } catch (e) {
+    console.error("Couldn't save the folder:", e);
+    return;
+  }
   refresh();
 }
 

@@ -22,7 +22,12 @@ export async function saveAnnouncement(form: FormData) {
   if (form.get("amount") !== "" && !(amount > 0)) throw new Error("The duration must be above zero.");
   const hours = form.get("unit") === "hours" ? 1 : 24;
   const endsAt = amount > 0 ? new Date(Date.now() + amount * hours * 3600_000) : null;
-  await db.insert(announcements).values({ message, linkUrl: linkUrl || null, endsAt });
+  try {
+    await db.insert(announcements).values({ message, linkUrl: linkUrl || null, endsAt });
+  } catch (e) {
+    console.error("Couldn't save the announcement:", e);
+    return;
+  }
   changed();
 }
 

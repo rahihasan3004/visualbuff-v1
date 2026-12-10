@@ -140,28 +140,37 @@ export async function importShelfZip(input: {
     notes,
     updatedAt: new Date(),
   };
-  const { item, old } = await db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(libraryItems).where(and(eq(libraryItems.kind, input.kind), eq(libraryItems.slug, slug)));
-    const [item] = existing
-      ? await tx
-          .update(libraryItems)
-          .set({
-            ...values,
-            version: existing.version + 1,
-            ...(tags.length ? { tags } : {}),
-            ...(input.publish ? { published: true } : {}),
-          })
-          .where(eq(libraryItems.id, existing.id))
-          .returning()
-      : await tx
-          .insert(libraryItems)
-          .values({ kind: input.kind, slug, ...values, tags, published: Boolean(input.publish) })
-          .returning();
-    const old = await tx.select({ url: libraryFiles.url }).from(libraryFiles).where(eq(libraryFiles.itemId, item.id));
-    await tx.delete(libraryFiles).where(eq(libraryFiles.itemId, item.id));
-    await tx.insert(libraryFiles).values(stored.map((s) => ({ ...s, itemId: item.id })));
-    return { item, old };
-  });
+  let old: { url: string | null }[];
+  let item: LibraryItem;
+  try {
+    const saved = await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(libraryItems).where(and(eq(libraryItems.kind, input.kind), eq(libraryItems.slug, slug)));
+      const [item] = existing
+        ? await tx
+            .update(libraryItems)
+            .set({
+              ...values,
+              version: existing.version + 1,
+              ...(tags.length ? { tags } : {}),
+              ...(input.publish ? { published: true } : {}),
+            })
+            .where(eq(libraryItems.id, existing.id))
+            .returning()
+        : await tx
+            .insert(libraryItems)
+            .values({ kind: input.kind, slug, ...values, tags, published: Boolean(input.publish) })
+            .returning();
+      const old = await tx.select({ url: libraryFiles.url }).from(libraryFiles).where(eq(libraryFiles.itemId, item.id));
+      await tx.delete(libraryFiles).where(eq(libraryFiles.itemId, item.id));
+      await tx.insert(libraryFiles).values(stored.map((s) => ({ ...s, itemId: item.id })));
+      return { item, old };
+    });
+    ({ item, old } = saved);
+  } catch (e) {
+    // The database write failed, so delete the files already uploaded for it; otherwise they leak forever.
+    await removeStored(stored.map((s) => s.url));
+    throw e;
+  }
   await removeStored(old.map((o) => o.url));
   return { item, files: stored.length, skipped };
 }
@@ -232,7 +241,15 @@ export async function soundGuide(): Promise<{ guide: string; sounds: unknown[]; 
     const guide = find("SOUND_GUIDE.md");
     if (!guide) continue;
     const list = find("sounds.json");
-    const sounds = list ? JSON.parse(await list.async("string")) : [];
+    // A broken sounds.json must not break the guide; the sounds list is optional.
+    let sounds: unknown = [];
+    if (list) {
+      try {
+        sounds = JSON.parse(await list.async("string"));
+      } catch {
+        sounds = [];
+      }
+    }
     const skill = find("SFX_SKILL.md"); // the SFX skill engines route to (get_guide framewright/sfx.md)
     return { guide: await guide.async("string"), sounds: Array.isArray(sounds) ? sounds : [], pack: pack.slug, skill: skill ? await skill.async("string") : null };
   }

@@ -5,8 +5,8 @@ import { getCurrentUser, isAdmin } from "@/lib/auth";
 // Blob (serverless functions only accept a few MB per request). The admin panel then imports the
 // uploaded ZIP by its URL.
 export async function POST(req: Request) {
-  const body = (await req.json()) as HandleUploadBody;
   try {
+    const body = (await req.json()) as HandleUploadBody;
     const result = await handleUpload({
       body,
       request: req,

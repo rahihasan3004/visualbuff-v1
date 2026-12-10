@@ -2,9 +2,9 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { db } from "@/db";
-import { plans, users } from "@/db/schema";
+import { plans, users, type User } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { getAccess } from "@/lib/access";
 import { baseUrl } from "@/lib/config";
@@ -13,6 +13,19 @@ import { listItems } from "@/lib/library";
 import { whopReady } from "@/lib/settings";
 import { overLimit } from "@/lib/rate-limit";
 import { MANAGE_URL, whop } from "@/lib/whop";
+
+// Two clicks can open two Whop checkouts, and both can be paid: one click at a time, for 30 seconds.
+const CHECKOUT_LOCK_MS = 30_000;
+
+// A user's own affiliate code must be ignored, so nobody can discount their own purchase with a self-referral.
+// affiliateCode is empty for most accounts, so the account email, its local part and the user id count as their
+// own code too. Each comparison ignores case and surrounding spaces.
+function isSelfReferral(code: string, user: Pick<User, "affiliateCode" | "email" | "id">) {
+  const norm = (v?: string | null) => v?.trim().toLowerCase() ?? "";
+  const given = norm(code);
+  const email = norm(user.email);
+  return [norm(user.affiliateCode), email, email.split("@")[0], norm(user.id)].some((own) => own !== "" && own === given);
+}
 
 export async function startCheckout(form: FormData) {
   const user = await requireUser("/pricing");
@@ -43,19 +56,34 @@ export async function startCheckout(form: FormData) {
   // The user id rides along on the Whop membership, so the webhook knows whose plan to turn on.
   // An affiliate code remembered from an ?a= link (src/proxy.ts) credits that affiliate on Whop. A code Whop
   // doesn't accept (made up, or the affiliate left) must never block the sale, so retry without it.
-  // A user's own code is ignored, so nobody can discount their own purchase with a self-referral.
   const rawAffiliate = (await cookies()).get("ms_aff")?.value?.trim();
-  const affiliate = rawAffiliate && rawAffiliate.toLowerCase() !== (user.affiliateCode ?? "").trim().toLowerCase() ? rawAffiliate : null;
+  const affiliate = rawAffiliate && !isSelfReferral(rawAffiliate, user) ? rawAffiliate : null;
   // Whop renamed plans to variants: the checkout takes the plan_… ID as variant_id.
-  const body = { variant_id: plan.stripePriceId, metadata: { userId: user.id }, redirect_url: `${baseUrl()}/dashboard?billing=success` };
+  // expectedPlanId is checked by the webhook, so a membership for another plan cannot turn this one on.
+  const body = {
+    variant_id: plan.stripePriceId,
+    metadata: { userId: user.id, expectedPlanId: plan.stripePriceId },
+    redirect_url: `${baseUrl()}/dashboard?billing=success`,
+  };
   const create = (extra = {}) => whop<{ purchase_url: string }>("/checkout_configurations", { ...body, ...extra });
-  const checkout = affiliate
-    ? await create({ affiliate_code: affiliate }).catch((e) => {
-        console.warn(`Whop refused affiliate code "${affiliate}": ${e instanceof Error ? e.message : e}`);
-        return create();
-      })
-    : await create();
-  redirect(checkout.purchase_url);
+  // One checkout at a time: the lock is taken atomically, and a click while it is held opens nothing.
+  const [locked] = await db
+    .update(users)
+    .set({ checkoutLockedUntil: new Date(Date.now() + CHECKOUT_LOCK_MS) })
+    .where(and(eq(users.id, user.id), or(isNull(users.checkoutLockedUntil), lt(users.checkoutLockedUntil, new Date()))))
+    .returning({ id: users.id });
+  if (!locked) redirect("/dashboard?billing=busy");
+  try {
+    const checkout = affiliate
+      ? await create({ affiliate_code: affiliate }).catch((e) => {
+          console.warn(`Whop refused affiliate code "${affiliate}": ${e instanceof Error ? e.message : e}`);
+          return create();
+        })
+      : await create();
+    redirect(checkout.purchase_url);
+  } finally {
+    await db.update(users).set({ checkoutLockedUntil: null }).where(eq(users.id, user.id));
+  }
 }
 
 export async function openBillingPortal() {

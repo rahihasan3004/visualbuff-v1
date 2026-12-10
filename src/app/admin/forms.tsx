@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import type { Plan } from "@/db/schema";
-import { resetPassword, savePlan, uploadEngine, type FormState, type ResetState } from "./actions";
+import { savePlan, uploadEngine, type FormState } from "./actions";
 
 function Status({ state }: { state: FormState }) {
   if (state?.error) return <p className="text-sm text-bad">{state.error}</p>;
@@ -109,29 +109,6 @@ export function PlanForm({ plan }: { plan?: Plan }) {
         <Status state={state} />
         <button className="btn-primary" disabled={pending}>{pending ? "Saving…" : plan ? "Save plan" : "Create plan"}</button>
       </div>
-    </form>
-  );
-}
-
-export function ResetPasswordButton({ id }: { id: string }) {
-  const [state, action, pending] = useActionState<ResetState, FormData>(resetPassword, undefined);
-  if (state?.password)
-    return (
-      <span className="text-xs text-ok" title="Shown once. Send it to the user; they can sign in with it right away.">
-        Temp password: <code className="font-mono text-paper select-all">{state.password}</code>
-      </span>
-    );
-  return (
-    <form
-      action={action}
-      onSubmit={(e) => {
-        if (!confirm("Replace this user's password with a temporary one and sign them out everywhere?")) e.preventDefault();
-      }}
-    >
-      <input type="hidden" name="id" value={id} />
-      <button className="pill border-line text-faint hover:text-paper" disabled={pending}>
-        {pending ? "…" : "Reset password"}
-      </button>
     </form>
   );
 }

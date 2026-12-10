@@ -30,6 +30,7 @@ export default async function SetupPage(props: PageProps<"/setup">) {
             </ul>
           </>
         )}
+        <p>You sign in from this form. To sign in again later, use the Google button on the login page with the same email.</p>
         <p>This page disappears once the admin account exists.</p>
       </div>
       <div className="panel mt-8">

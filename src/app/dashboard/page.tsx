@@ -45,6 +45,7 @@ const BILLING_NOTICES: Record<string, { tone: string; text: string }> = {
   success: { tone: "border-ok/40 text-ok", text: "Payment received. Your subscription will show as active in a few seconds; refresh if needed." },
   unconfigured: { tone: "border-warn/40 text-warn", text: "Payments aren't set up on this site yet." },
   already: { tone: "border-warn/40 text-warn", text: "You already have a subscription. Use Manage billing to change plans." },
+  busy: { tone: "border-warn/40 text-warn", text: "Checkout already in progress. Finish it, then try again." },
 };
 
 export default async function DashboardPage(props: PageProps<"/dashboard">) {
