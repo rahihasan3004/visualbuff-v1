@@ -118,7 +118,12 @@ const planSchema = z.object({
   intervalMonths: z.coerce.number().int().min(1).max(12),
   styleLimit: z.string().trim().regex(/^\d{0,3}$/, "Style limit must be a number or empty"),
   effectLimit: z.string().trim().regex(/^\d{0,3}$/, "Effect limit must be a number or empty"),
-  whopPlanId: z.string().trim().regex(/^(plan_\w+)?$/, "The Whop price ID starts with plan_"),
+  // Whop calls plans "variants" now, but their IDs still start with plan_. Any other character is fine,
+  // since Whop's own IDs may contain hyphens; an empty field means the plan has no Whop price yet.
+  whopPlanId: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^plan_[A-Za-z0-9_-]+$/.test(v), "The Whop price ID starts with plan_ (for example plan_abc123). Leave it empty if this plan has no Whop price yet."),
 });
 
 export async function savePlan(_: FormState, form: FormData): Promise<FormState> {

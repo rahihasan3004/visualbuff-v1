@@ -41,7 +41,8 @@ export async function startCheckout(form: FormData) {
   // An affiliate code remembered from an ?a= link (src/proxy.ts) credits that affiliate on Whop. A code Whop
   // doesn't accept (made up, or the affiliate left) must never block the sale, so retry without it.
   const affiliate = (await cookies()).get("ms_aff")?.value;
-  const body = { plan_id: plan.stripePriceId, metadata: { userId: user.id }, redirect_url: `${baseUrl()}/dashboard?billing=success` };
+  // Whop renamed plans to variants: the checkout takes the plan_… ID as variant_id.
+  const body = { variant_id: plan.stripePriceId, metadata: { userId: user.id }, redirect_url: `${baseUrl()}/dashboard?billing=success` };
   const create = (extra = {}) => whop<{ purchase_url: string }>("/checkout_configurations", { ...body, ...extra });
   const checkout = affiliate
     ? await create({ affiliate_code: affiliate }).catch((e) => {
