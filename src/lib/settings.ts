@@ -24,6 +24,8 @@ function defaults(): AppSettings {
       name: "VisualBuff",
       tagline: "Video engines for your AI",
       accent: "#ff6619",
+      // Public contact address (footer, privacy page). Empty means "show Discord only".
+      // Emails are sent from the Resend-verified domain; see sendEmail in notify.ts.
       supportEmail: "",
       logo: null,
       companionPackage: "visualbuff-companion",

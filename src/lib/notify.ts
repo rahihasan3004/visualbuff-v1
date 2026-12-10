@@ -26,7 +26,9 @@ export async function sendEmail(key: EmailKey, to: string, vars: EmailVars) {
     const settings = await getSettings();
     // The owner's brand email wins; the verified sending domain is the fallback.
     const fromName = settings.brand.name || "VisualBuff";
-    const fromEmail = settings.brand.supportEmail || "hello@visualbuff.akkharlabs.com";
+    // Resend only accepts senders on a domain verified in the account, so the fallback must be
+    // the verified sending subdomain. A brand email on another domain gets a 403 from Resend.
+    const fromEmail = settings.brand.supportEmail || "noreply@send.visualbuff.akkharlabs.com";
     const { subject, text, html } = renderEmail(key, baseUrl(), vars, settings.emails[key]);
     await post("https://api.resend.com/emails", {
       headers: { "content-type": "application/json", authorization: `Bearer ${api}` },
