@@ -75,26 +75,49 @@ type Membership = {
   cancel_at_period_end?: boolean;
 };
 
+// A metadata user id is a uuid; anything else would make Postgres throw instead of falling back.
+const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+async function userIdByEmailById(id: string) {
+  const [u] = await db.select({ id: users.id }).from(users).where(eq(users.id, id));
+  return u?.id;
+}
+
+async function userIdByEmail(email: string) {
+  const [u] = await db.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, email));
+  return u?.id;
+}
+
+// A paid membership with no site account gets one: Whop already checked the email at checkout.
+// The account has no password, so the customer sets one later or uses the email code (see auth actions).
+async function createVerifiedUser(email: string) {
+  const [created] = await db
+    .insert(users)
+    .values({ email, emailVerified: true, role: "user" })
+    .onConflictDoNothing({ target: users.email })
+    .returning({ id: users.id });
+  return created?.id ?? (await userIdByEmail(email));
+}
+
 export async function syncMembership(m: Membership) {
-  // The checkout carries the site user's id; fall back to the Whop account's email.
-  let userId = m.metadata?.userId;
-  if (!userId && m.user?.email) {
-    const [u] = await db.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, m.user.email.toLowerCase()));
-    userId = u?.id;
-  }
-  if (!userId && m.user?.email && m.plan?.id && (await planForPrice(m.plan.id)).length) {
-    // Bought a site plan on Whop before signing up here: keep the latest state until that email makes an account.
-    const row = { email: m.user.email.toLowerCase(), data: m, updatedAt: new Date() };
-    await db.insert(pendingMemberships).values({ id: m.id, ...row }).onConflictDoUpdate({ target: pendingMemberships.id, set: row });
-    return;
-  }
-  if (!userId || !m.plan?.id) {
-    console.warn(`Whop membership ${m.id} has no matching site user`);
+  if (!m.plan?.id) {
+    console.warn(`Whop membership ${m.id} has no plan`);
     return;
   }
   // The Whop store also sells other products, and their webhooks arrive here too: only site plans count.
   const [sitePlan] = await planForPrice(m.plan.id);
   if (!sitePlan) return;
+
+  // The checkout carries the site user's id; fall back to the Whop account's email.
+  const email = m.user?.email?.trim().toLowerCase() || null;
+  let userId: string | undefined;
+  if (m.metadata?.userId && isUuid(m.metadata.userId)) userId = (await userIdByEmailById(m.metadata.userId));
+  if (!userId && email) userId = await userIdByEmail(email);
+  if (!userId && email) userId = await createVerifiedUser(email);
+  if (!userId) {
+    console.warn(`Whop membership ${m.id} has no email, so no site user could be found or created`);
+    return;
+  }
   const toDate = (s?: string | null) => (s ? new Date(s) : null);
   const values = {
     userId,
@@ -107,6 +130,8 @@ export async function syncMembership(m: Membership) {
   };
   const [before] = await db.select({ status: subscriptions.status }).from(subscriptions).where(eq(subscriptions.id, m.id));
   await db.insert(subscriptions).values({ id: m.id, ...values }).onConflictDoUpdate({ target: subscriptions.id, set: values });
+  // The payment is attached now, so a pending copy (from before accounts were auto-created) is no longer needed.
+  await db.delete(pendingMemberships).where(eq(pendingMemberships.id, m.id));
   if (ACTIVE_STATUSES.includes(m.status)) await fillDefaultPicks(userId, sitePlan);
 
   // Only a real change emails the customer, so Whop's repeated webhooks don't.

@@ -29,7 +29,22 @@ export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
   const { email, password } = parsed.data;
   if (await overLimit(`signup:${await clientIp()}`, 10, 3600)) return { error: "Too many sign-ups from this network. Try again in an hour." };
 
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
+  const [existing] = await db
+    .select({ id: users.id, passwordHash: users.passwordHash, googleId: users.googleId, emailVerified: users.emailVerified })
+    .from(users)
+    .where(eq(users.email, email));
+  // A Whop payment can create the account before this signup. It has no password and no Google link,
+  // so the person who owns the email sets their password here instead of hitting a dead end.
+  if (existing && existing.emailVerified && !existing.passwordHash && !existing.googleId) {
+    await db
+      .update(users)
+      .set({ passwordHash: await hashPassword(password), name: name ?? undefined })
+      .where(eq(users.id, existing.id));
+    await claimPendingMemberships(email);
+    if (form.get("updates") === "on") await subscribeToUpdates(email, name);
+    await createSession(existing.id);
+    redirect("/dashboard");
+  }
   // Generic wording on purpose: naming the existing account would let anyone enumerate registered emails.
   if (existing) return { error: "Couldn't create an account with that email. If you already have one, log in; otherwise try a different email." };
 
@@ -117,6 +132,8 @@ export async function login(_: AuthState, form: FormData): Promise<AuthState> {
     return { error: user && !user.passwordHash ? "This account uses Google sign-in." : "Invalid email or password" };
   }
   if (!user.emailVerified) return { error: "Please verify your email before logging in." };
+  // A purchase made earlier with this email turns on now, even if the signup claim missed it.
+  await claimPendingMemberships(user.email);
   await createSession(user.id);
   redirect(safeNext(String(form.get("next") ?? "")));
 }
