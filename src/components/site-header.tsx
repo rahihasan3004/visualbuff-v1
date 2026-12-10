@@ -95,7 +95,7 @@ export function SiteHeader({ brand }: { brand: { name: string; logo: string | nu
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2.5">
           <LogoMark logo={brand.logo} />
-          <img src="/brand/wordmark.png" alt={brand.name} className="max-w-none" style={{ height: 18, width: "auto" }} />
+          <span className="text-[17px] font-semibold tracking-tight text-paper">{brand.name}</span>
         </Link>
         <nav className="flex flex-1 items-center gap-0.5 whitespace-nowrap text-sm lg:ml-4">
           {/* Opens on hover and on keyboard focus. The padding bridges the gap so the pointer can reach the panel. */}

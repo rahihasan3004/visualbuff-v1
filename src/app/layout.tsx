@@ -21,7 +21,7 @@ const instrumentSerif = Instrument_Serif({ variable: "--font-instrument-serif", 
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await getBrand();
   return {
-    // Makes the social preview image (opengraph-image.jpg / twitter-image.jpg) URLs absolute.
+    // Makes URL-based metadata (canonical, social) absolute.
     metadataBase: new URL(baseUrl()),
     title: { default: `${brand.name} — AI Motion Design MCP for Claude, Cursor and Codex`, template: `%s · ${brand.name}` },
     description: `${brand.name} is an AI motion design MCP. Connect Claude, Cursor, Codex or any MCP agent, describe a video, and your AI makes motion graphics and renders them on your own computer.`,
@@ -29,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
     creator: DEVELOPER.name,
     alternates: { canonical: "./" },
     openGraph: { siteName: brand.name, type: "website" },
-    twitter: { card: "summary_large_image" },
+    twitter: { card: "summary" },
     ...(brand.logo ? { icons: { icon: brand.logo } } : {}),
   };
 }
