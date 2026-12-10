@@ -21,6 +21,8 @@ export const users = pgTable("users", {
   // The 6-digit signup code, stored hashed, and when it stops working.
   verificationToken: text("verification_token"),
   verificationTokenExpiresAt: timestamp("verification_token_expires_at", { withTimezone: true }),
+  // When the last code was sent. The resend action uses it for the 3-minute cooldown.
+  verificationLastSentAt: timestamp("verification_last_sent_at", { withTimezone: true }),
   role: text("role", { enum: ["user", "admin"] }).notNull().default("user"),
   // Admin-granted free access, independent of Stripe.
   compAccess: boolean("comp_access").notNull().default(false),

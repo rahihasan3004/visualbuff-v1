@@ -29,4 +29,7 @@ export function adminEmails(): string[] {
 
 // Customer support happens on Discord (no support email yet).
 export const SUPPORT_URL = "https://discord.gg/ZpNtRbZykA";
+// Emails do not link to Discord: they point at the support address instead.
+export const SUPPORT_EMAIL = "support@visualbuff.akkharlabs.com";
+export const SUPPORT_EMAIL_URL = `mailto:${SUPPORT_EMAIL}`;
 export const DEVELOPER = { name: "Akkhar Labs", url: "https://visualbuff.akkharlabs.com" };

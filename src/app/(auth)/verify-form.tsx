@@ -2,10 +2,11 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
-import { verifyEmail, type AuthState } from "./actions";
+import { resendVerificationCode, verifyEmail, type AuthState } from "./actions";
 
 export function VerifyForm({ email }: { email: string }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(verifyEmail, undefined);
+  const [resendState, resendAction, resendPending] = useActionState<AuthState, FormData>(async () => resendVerificationCode(email), undefined);
 
   return (
     <div className="w-full max-w-sm">
@@ -40,6 +41,16 @@ export function VerifyForm({ email }: { email: string }) {
           {pending ? "One moment…" : "Verify email"}
         </button>
       </form>
+
+      {email && (
+        <form action={resendAction} className="mt-4 space-y-2">
+          {resendState?.error && <p className="rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">{resendState.error}</p>}
+          {resendState?.message && <p className="rounded-lg border border-ok/40 bg-ok/10 px-3 py-2 text-sm text-ok">{resendState.message}</p>}
+          <button type="submit" className="btn-ghost w-full" disabled={resendPending}>
+            {resendPending ? "Sending…" : "Resend Code"}
+          </button>
+        </form>
+      )}
 
       <p className="mt-6 text-center text-sm text-muted">
         Wrong email? <Link href="/signup" className="text-paper underline">Start again</Link>

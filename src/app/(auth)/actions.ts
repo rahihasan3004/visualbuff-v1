@@ -12,7 +12,10 @@ import { randomCode, sha256 } from "@/lib/crypto";
 import { sendEmail, subscribeToUpdates } from "@/lib/notify";
 import { clientIp, overLimit } from "@/lib/rate-limit";
 
-export type AuthState = { error?: string } | undefined;
+export type AuthState = { error?: string; message?: string } | undefined;
+
+const RESEND_COOLDOWN_MS = 3 * 60_000;
+const RESEND_DAILY_MAX = 10;
 
 const credentials = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
@@ -42,6 +45,7 @@ export async function signup(_: AuthState, form: FormData): Promise<AuthState> {
       emailVerified: false,
       verificationToken: sha256(code),
       verificationTokenExpiresAt: new Date(Date.now() + 15 * 60_000),
+      verificationLastSentAt: new Date(),
     })
     .returning();
   await sendEmail("verifyEmail", user.email, { name: user.name, code });
@@ -69,6 +73,36 @@ export async function verifyEmail(_: AuthState, form: FormData): Promise<AuthSta
     .where(eq(users.id, user.id));
   await createSession(user.id);
   redirect("/dashboard");
+}
+
+// Sends a fresh signup code. Three-minute cooldown, then at most 10 sends per email in 24 hours.
+export async function resendVerificationCode(email: string): Promise<AuthState> {
+  const address = z.string().trim().toLowerCase().email().safeParse(email);
+  if (!address.success) return { error: "Enter a valid email." };
+  const to = address.data;
+
+  const [user] = await db
+    .select({ id: users.id, name: users.name, emailVerified: users.emailVerified, lastSentAt: users.verificationLastSentAt })
+    .from(users)
+    .where(eq(users.email, to));
+  if (!user) return { error: "No account needs a code for that email." };
+  if (user.emailVerified) return { error: "That email is already verified. You can log in." };
+
+  if (user.lastSentAt && Date.now() - user.lastSentAt.getTime() < RESEND_COOLDOWN_MS) {
+    return { error: "Please wait 3 minutes before requesting a new code." };
+  }
+  // Counts real sends only: the cooldown check above returns before this line.
+  if (await overLimit(`resend-verify:${to}`, RESEND_DAILY_MAX, 86_400)) {
+    return { error: "You have reached the limit for today. Try again tomorrow." };
+  }
+
+  const code = randomCode();
+  await db
+    .update(users)
+    .set({ verificationToken: sha256(code), verificationTokenExpiresAt: new Date(Date.now() + 15 * 60_000), verificationLastSentAt: new Date() })
+    .where(eq(users.id, user.id));
+  await sendEmail("verifyEmail", to, { name: user.name, code });
+  return { message: "A new code is on its way. Check your inbox." };
 }
 
 export async function login(_: AuthState, form: FormData): Promise<AuthState> {

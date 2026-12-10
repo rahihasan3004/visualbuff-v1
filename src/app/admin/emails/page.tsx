@@ -1,6 +1,6 @@
 import { requireAdmin } from "@/lib/auth";
 import { SaveButton } from "@/components/save-button";
-import { baseUrl, SUPPORT_URL } from "@/lib/config";
+import { baseUrl, SUPPORT_EMAIL_URL } from "@/lib/config";
 import { EMAIL_TEMPLATES, renderEmail, type EmailKey } from "@/lib/email-templates";
 import { getSettings } from "@/lib/settings";
 import { saveEmail, sendTestEmail } from "./actions";
@@ -15,7 +15,7 @@ export default async function AdminEmails() {
       <section className="card">
         <h2 className="display text-3xl">Send an update</h2>
         <p className="mb-5 text-sm text-muted">Goes through Kit to everyone who opted in, with an unsubscribe link added by Kit. Blank lines start a new paragraph.</p>
-        <BroadcastForm site={baseUrl()} support={SUPPORT_URL} />
+        <BroadcastForm site={baseUrl()} support={SUPPORT_EMAIL_URL} />
       </section>
       <p className="max-w-3xl text-sm text-muted">
         Emails the site sends by itself. Use {"{name}"} for the person&apos;s first name, {"{plan}"} for their plan and {"{date}"} for the reminder date. Empty a field to go back to the original text.

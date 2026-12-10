@@ -10,6 +10,6 @@ export function emailCard(c: { site: string; support: string; heading: string; b
 <h1 style="margin:0 0 12px;font-size:26px;line-height:1.25;color:#fff">${escapeHtml(c.heading)}</h1>
 ${paragraphs}${button}
 </td></tr>
-<tr><td style="padding:20px 32px;border-top:1px solid #27272a;font-size:13px;color:#a1a1aa">Need help? <a href="${c.support}" style="color:#a78bfa">Join us on Discord</a>. ${c.footer}</td></tr>
+<tr><td style="padding:20px 32px;border-top:1px solid #27272a;font-size:13px;color:#a1a1aa">Need help? <a href="${c.support}" style="color:#a78bfa">Contact support</a>. ${c.footer}</td></tr>
 </table>`;
 }

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
-import { baseUrl, SUPPORT_URL } from "@/lib/config";
+import { baseUrl, SUPPORT_EMAIL_URL } from "@/lib/config";
 import { emailCard } from "@/lib/email-shell";
 import { EMAIL_TEMPLATES, type EmailKey } from "@/lib/email-templates";
 import { sendEmail, sendKitBroadcast } from "@/lib/notify";
@@ -34,7 +34,7 @@ export async function sendBroadcast(_: { ok?: string; error?: string } | undefin
   const subject = String(form.get("subject") ?? "").trim().slice(0, 150);
   const body = String(form.get("body") ?? "").trim().slice(0, 20000);
   if (!subject || !body || form.get("confirm") !== "on") return { error: "Add a subject and message, then tick the box." };
-  const html = emailCard({ site: baseUrl(), support: SUPPORT_URL, heading: subject, body, footer: "You chose to get VisualBuff updates." });
+  const html = emailCard({ site: baseUrl(), support: SUPPORT_EMAIL_URL, heading: subject, body, footer: "You chose to get VisualBuff updates." });
   try {
     await sendKitBroadcast(subject, html);
     return { ok: "Sent to Kit. Delivery progress shows under Broadcasts in Kit." };

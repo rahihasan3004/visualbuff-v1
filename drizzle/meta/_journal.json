@@ -85,6 +85,13 @@
       "when": 1796894368357,
       "tag": "0011_email_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796981700000,
+      "tag": "0012_resend_verification",
+      "breakpoints": true
     }
   ]
 }

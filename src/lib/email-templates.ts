@@ -1,4 +1,4 @@
-import { SUPPORT_URL } from "./config";
+import { SUPPORT_EMAIL, SUPPORT_EMAIL_URL } from "./config";
 import { emailCard } from "./email-shell";
 
 // Emails the site sends by itself. Admin → Emails can override subject, heading and body; the layout stays here.
@@ -81,7 +81,7 @@ export function renderEmail(key: EmailKey, site: string, vars: EmailVars, overri
   const url = `${site}${t.path}`;
   return {
     subject,
-    text: `${heading}\n\n${body}\n\n${t.button}: ${url}\n\nNeed help? ${SUPPORT_URL}`,
-    html: `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#000">${emailCard({ site, support: SUPPORT_URL, heading, body, footer: "You got this email because you have a VisualBuff account.", button: { label: t.button, url } })}</body></html>`,
+    text: `${heading}\n\n${body}\n\n${t.button}: ${url}\n\nNeed help? Write to ${SUPPORT_EMAIL}`,
+    html: `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#000">${emailCard({ site, support: SUPPORT_EMAIL_URL, heading, body, footer: "You got this email because you have a VisualBuff account.", button: { label: t.button, url } })}</body></html>`,
   };
 }
