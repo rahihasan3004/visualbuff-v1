@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { effects, libraryItems, pendingMemberships, plans, subscriptions, users, type Plan } from "@/db/schema";
 import { ACTIVE_STATUSES, planForPrice } from "./access";
@@ -58,7 +58,7 @@ export function verifyWhop(body: string, headers: Headers, secret: string, now =
   const id = headers.get("webhook-id");
   const ts = headers.get("webhook-timestamp");
   const sigs = headers.get("webhook-signature");
-  if (!id || !ts || !sigs || Math.abs(now / 1000 - Number(ts)) > 300) return false;
+  if (!id || !ts || !sigs || !/^\d+$/.test(ts) || Math.abs(now / 1000 - Number(ts)) > 300) return false;
   const want = Buffer.from(createHmac("sha256", secret).update(`${id}.${ts}.${body}`).digest("base64"));
   return sigs.split(" ").some((s) => {
     const got = Buffer.from(s.replace(/^v1,/, ""));
@@ -139,16 +139,12 @@ async function queuePendingClaim(m: Membership, email: string) {
 }
 
 export async function syncMembership(m: Membership) {
-  // Whop sends no plan id for a 100% discounted (promo code) payment, so fall back to the default plan.
-  let planId = m.plan?.id;
+  // Whop sends no plan id for a 100% discounted (promo code) payment. There is then nothing safe to
+  // match, so no access is granted: a free purchase must never unlock a paid plan.
+  const planId = m.plan?.id;
   if (!planId) {
-    const [defaultPlan] = await db.select().from(plans).where(eq(plans.active, true)).limit(1);
-    if (!defaultPlan?.stripePriceId) {
-      console.warn(`Whop membership ${m.id} has no plan and no default plan exists`);
-      return;
-    }
-    planId = defaultPlan.stripePriceId;
-    console.warn(`Whop membership ${m.id} has no plan; using default plan ${planId}`);
+    console.warn(`Whop membership ${m.id} has no plan id, so no access was granted`);
+    return;
   }
   // The Whop store also sells other products, and their webhooks arrive here too: only site plans count.
   const [sitePlan] = await planForPrice(planId);
@@ -178,24 +174,46 @@ export async function syncMembership(m: Membership) {
     return;
   }
   const toDate = (s?: string | null) => (s ? new Date(s) : null);
+  const periodEnd = toDate(m.renewal_period_end);
+  // A paid membership always has a period end. Without one the plan would never expire, so the row is
+  // stored as inactive and no access is granted.
+  let status = m.status;
+  if (ACTIVE_STATUSES.includes(status) && !periodEnd) {
+    console.warn(`Whop membership ${m.id} is active but has no renewal_period_end, so it is stored as inactive`);
+    status = "inactive";
+  }
   const values = {
     userId,
-    status: m.status,
+    status,
     priceId: planId,
     currentPeriodStart: toDate(m.renewal_period_start),
-    currentPeriodEnd: toDate(m.renewal_period_end),
+    currentPeriodEnd: periodEnd,
     cancelAtPeriodEnd: Boolean(m.cancel_at_period_end),
     updatedAt: new Date(),
   };
   const [before] = await db.select({ status: subscriptions.status }).from(subscriptions).where(eq(subscriptions.id, m.id));
-  await db.insert(subscriptions).values({ id: m.id, ...values }).onConflictDoUpdate({ target: subscriptions.id, set: values });
+  const save = () =>
+    db.insert(subscriptions).values({ id: m.id, ...values }).onConflictDoUpdate({ target: subscriptions.id, set: values });
+  try {
+    await save();
+  } catch (e) {
+    // One active subscription per user (subscriptions_one_active_idx). A newer active membership takes
+    // over, so the older row is closed instead of the webhook failing.
+    if ((e as { code?: string }).code !== "23505") throw e;
+    console.warn(`Whop membership ${m.id}: user ${userId} already had an active subscription; the older one is closed`);
+    await db
+      .update(subscriptions)
+      .set({ status: "inactive", updatedAt: new Date() })
+      .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
+    await save();
+  }
   // The payment is attached now, so a pending copy (from before accounts were auto-created) is no longer needed.
   await db.delete(pendingMemberships).where(eq(pendingMemberships.id, m.id));
-  if (ACTIVE_STATUSES.includes(m.status)) await fillDefaultPicks(userId, sitePlan);
+  if (ACTIVE_STATUSES.includes(status)) await fillDefaultPicks(userId, sitePlan);
 
   // Only a real change emails the customer, so Whop's repeated webhooks don't.
   const wasActive = ACTIVE_STATUSES.includes(before?.status ?? "");
-  const isActive = ACTIVE_STATUSES.includes(m.status);
+  const isActive = ACTIVE_STATUSES.includes(status);
   if (wasActive === isActive) return;
   const [user] = await db.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, userId));
   const [plan] = await db.select({ name: plans.name }).from(plans).where(eq(plans.stripePriceId, planId));

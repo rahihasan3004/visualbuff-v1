@@ -4,7 +4,10 @@ import { renderEmail, type EmailKey, type EmailVars } from "./email-templates";
 import { getSettings } from "./settings";
 
 // One switch for every outbound message: Resend email, Kit and Telegram alerts.
-// Off unless ENABLE_EMAILS=true. Set it to true when we launch.
+// Off unless ENABLE_EMAILS=true. Keep it false until Resend is funded.
+// Sign-in is OAuth only, so a missing email never blocks login: OAuth accounts need no verification
+// code, and the claim link is only needed for purchases made straight on Whop. Those buyers can open
+// the claim page from their dashboard; the send is logged as [EMAIL DISABLED] instead of silently lost.
 const EMAILS_ENABLED = process.env.ENABLE_EMAILS === "true";
 
 // Owner alerts. The keys live in Vercel's environment variables, not the admin settings, because

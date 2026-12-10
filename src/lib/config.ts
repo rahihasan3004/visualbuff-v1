@@ -11,12 +11,10 @@ export function baseUrl(): string {
 }
 
 export function appSecret(): string {
+  // No fallback on purpose: a known default key would let anyone forge signed links and claim tokens.
   const s = process.env.APP_SECRET;
-  if (s && s.length >= 32) return s;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("APP_SECRET must be set (32+ chars) in production");
-  }
-  return "dev-only-secret-change-me-dev-only-secret";
+  if (!s || s.length < 32) throw new Error("APP_SECRET must be set and at least 32 chars long.");
+  return s;
 }
 
 // Optional: emails that are always treated as admins (a recovery path if the admin account is lost).

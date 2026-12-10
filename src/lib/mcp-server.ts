@@ -155,6 +155,7 @@ export async function createMcpServer(userId: string) {
       annotations: { readOnlyHint: true },
     },
     async () => {
+      if (!(await requireActive())) return subscribeMessage();
       const list = await listPublishedEngines();
       if (!list.length) return withSetup(text("No engines are published yet."));
       return withSetup(

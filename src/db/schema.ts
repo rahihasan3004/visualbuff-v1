@@ -9,6 +9,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -92,7 +93,13 @@ export const subscriptions = pgTable(
     remindedFor: timestamp("reminded_for", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("subscriptions_user_idx").on(t.userId)],
+  (t) => [
+    index("subscriptions_user_idx").on(t.userId),
+    // One live membership per user, so a double click or a second webhook cannot bill twice.
+    uniqueIndex("subscriptions_one_active_idx")
+      .on(t.userId)
+      .where(sql`status in ('active', 'trialing', 'canceling')`),
+  ],
 );
 
 export const engines = pgTable("engines", {

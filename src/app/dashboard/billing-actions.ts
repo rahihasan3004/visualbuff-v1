@@ -11,10 +11,13 @@ import { baseUrl } from "@/lib/config";
 import { listEffects } from "@/lib/effects";
 import { listItems } from "@/lib/library";
 import { whopReady } from "@/lib/settings";
+import { overLimit } from "@/lib/rate-limit";
 import { MANAGE_URL, whop } from "@/lib/whop";
 
 export async function startCheckout(form: FormData) {
   const user = await requireUser("/pricing");
+  // Each click opens a Whop checkout, which can be paid more than once: cap it at 5 per 10 minutes.
+  if (await overLimit(`checkout:${user.id}`, 5, 600)) redirect("/dashboard?billing=slow");
   if (!(await whopReady())) redirect("/dashboard?billing=unconfigured");
   const access = await getAccess(user);
   if (access.source === "subscription") redirect("/dashboard?billing=already");
@@ -40,7 +43,9 @@ export async function startCheckout(form: FormData) {
   // The user id rides along on the Whop membership, so the webhook knows whose plan to turn on.
   // An affiliate code remembered from an ?a= link (src/proxy.ts) credits that affiliate on Whop. A code Whop
   // doesn't accept (made up, or the affiliate left) must never block the sale, so retry without it.
-  const affiliate = (await cookies()).get("ms_aff")?.value;
+  // A user's own code is ignored, so nobody can discount their own purchase with a self-referral.
+  const rawAffiliate = (await cookies()).get("ms_aff")?.value?.trim();
+  const affiliate = rawAffiliate && rawAffiliate.toLowerCase() !== (user.affiliateCode ?? "").trim().toLowerCase() ? rawAffiliate : null;
   // Whop renamed plans to variants: the checkout takes the plan_… ID as variant_id.
   const body = { variant_id: plan.stripePriceId, metadata: { userId: user.id }, redirect_url: `${baseUrl()}/dashboard?billing=success` };
   const create = (extra = {}) => whop<{ purchase_url: string }>("/checkout_configurations", { ...body, ...extra });

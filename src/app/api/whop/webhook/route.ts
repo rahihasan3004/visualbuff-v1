@@ -7,7 +7,15 @@ export async function POST(req: Request) {
   const body = await req.text();
   if (!verifyWhop(body, req.headers, secret)) return new Response("Invalid signature", { status: 400 });
 
-  const event = JSON.parse(body);
-  if (WHOP_EVENTS.includes(event.type)) await syncMembership(event.data);
+  // A malformed body must not throw a 500: answer 400 so Whop stops retrying it.
+  let event: { type?: unknown; data?: unknown };
+  try {
+    event = JSON.parse(body);
+  } catch {
+    return new Response("Bad request", { status: 400 });
+  }
+  if (typeof event?.type === "string" && WHOP_EVENTS.includes(event.type) && event.data) {
+    await syncMembership(event.data as Parameters<typeof syncMembership>[0]);
+  }
   return Response.json({ received: true });
 }

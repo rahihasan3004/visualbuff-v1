@@ -31,7 +31,8 @@ export function planForPrice(priceId: string) {
 
 // Webhooks can be missed, so a subscription whose paid period ended more than this long ago no longer counts.
 const EXPIRY_GRACE_MS = 2 * 86400_000;
-const withinPaidPeriod = (end: Date | null) => !end || end.getTime() + EXPIRY_GRACE_MS > Date.now();
+// A missing end date means the paid period is unknown, so access is refused (fail closed).
+const withinPaidPeriod = (end: Date | null) => !!end && end.getTime() + EXPIRY_GRACE_MS > Date.now();
 
 export async function getAccess(user: Pick<User, "id" | "compAccess">): Promise<Access> {
   const subs = await db.select().from(subscriptions).where(eq(subscriptions.userId, user.id)).orderBy(desc(subscriptions.updatedAt));

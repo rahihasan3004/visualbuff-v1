@@ -22,15 +22,16 @@ export async function GET(req: Request, ctx: RouteContext<"/api/files/[id]">) {
   if (!publicFile) {
     const linkUser = verifyFileLink(id, new URL(req.url).searchParams);
     const [user] = linkUser ? await db.select().from(users).where(eq(users.id, linkUser)) : [await getCurrentUser()];
-    const access = user && !isAdmin(user) ? await getAccess(user) : null;
-    // Styles outside a limited plan's picks stay locked.
-    const open = access && unlocked(user!, access);
-    const picked = !open || (item.kind === "pack" ? (await packFilter(open))(item) : (open.styles?.has(item.slug) ?? true));
-    const allowed = user && (isAdmin(user) || (item.published && access!.active && picked));
-    if (!allowed) {
-      return new Response(user ? "An active subscription is needed for this file." : "Sign in with an active subscription to get this file.", {
-        status: user ? 402 : 401,
-      });
+    // Every refusal looks the same, so a locked file cannot be told apart from a missing one.
+    const notFound = () => new Response("Not found", { status: 404 });
+    if (!user) return notFound();
+    if (!isAdmin(user)) {
+      const access = await getAccess(user);
+      if (!access.active || !item.published) return notFound();
+      // Styles outside a limited plan's picks stay locked.
+      const open = unlocked(user, access);
+      const picked = item.kind === "pack" ? (await packFilter(open))(item) : (open.styles?.has(item.slug) ?? true);
+      if (!picked) return notFound();
     }
   }
   // Previews load dozens at a time on /fonts and /resources, so the browser keeps them.
