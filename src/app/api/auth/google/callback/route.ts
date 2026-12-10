@@ -56,7 +56,8 @@ export async function GET(req: Request) {
     } else {
       [user] = await db
         .insert(users)
-        .values({ email, name: info.name ?? null, googleId: info.sub, role: adminEmails().includes(email) ? "admin" : "user" })
+        // Google already proved the address, so the account starts verified.
+        .values({ email, name: info.name ?? null, googleId: info.sub, emailVerified: true, role: adminEmails().includes(email) ? "admin" : "user" })
         .returning();
       await sendEmail("welcome", user.email, { name: user.name });
       await claimPendingMemberships(user.email);

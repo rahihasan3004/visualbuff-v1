@@ -3,6 +3,15 @@ import { emailCard } from "./email-shell";
 
 // Emails the site sends by itself. Admin → Emails can override subject, heading and body; the layout stays here.
 export const EMAIL_TEMPLATES = {
+  verifyEmail: {
+    label: "Verify email",
+    when: "Someone creates an account and must confirm their email.",
+    subject: "Your VisualBuff code: {code}",
+    heading: "Hi {name}, confirm your email",
+    body: "Your 6-digit code is {code}. Enter it on the site to finish creating your account. The code works for 15 minutes.",
+    button: "Enter your code",
+    path: "/verify-email",
+  },
   welcome: {
     label: "Welcome",
     when: "A new account is created (email or Google).",
@@ -61,12 +70,13 @@ export const EMAIL_TEMPLATES = {
 
 export type EmailKey = keyof typeof EMAIL_TEMPLATES;
 export type EmailOverride = { subject?: string; heading?: string; body?: string };
-export type EmailVars = { name?: string | null; plan?: string; date?: string };
+export type EmailVars = { name?: string | null; plan?: string; date?: string; code?: string };
 
 export function renderEmail(key: EmailKey, site: string, vars: EmailVars, override: EmailOverride = {}) {
   const t = { ...EMAIL_TEMPLATES[key], ...Object.fromEntries(Object.entries(override).filter(([, v]) => v)) };
   const name = vars.name?.trim().split(/\s+/)[0].slice(0, 40) || "there";
-  const fill = (s: string) => s.replaceAll("{name}", name).replaceAll("{plan}", vars.plan ?? "your").replaceAll("{date}", vars.date ?? "soon");
+  const fill = (s: string) =>
+    s.replaceAll("{name}", name).replaceAll("{plan}", vars.plan ?? "your").replaceAll("{date}", vars.date ?? "soon").replaceAll("{code}", vars.code ?? "");
   const [subject, heading, body] = [fill(t.subject), fill(t.heading), fill(t.body)];
   const url = `${site}${t.path}`;
   return {

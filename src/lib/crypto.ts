@@ -1,8 +1,13 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { appSecret } from "./config";
 
 export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");
+}
+
+// A 6-digit code for email verification, e.g. "042913".
+export function randomCode(digits = 6): string {
+  return String(randomInt(0, 10 ** digits)).padStart(digits, "0");
 }
 
 export function sha256(input: string): string {

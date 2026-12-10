@@ -16,6 +16,11 @@ export const users = pgTable("users", {
   name: text("name"),
   passwordHash: text("password_hash"),
   googleId: text("google_id").unique(),
+  // False until the signup code is entered. Google sign-ins count as verified.
+  emailVerified: boolean("email_verified").notNull().default(false),
+  // The 6-digit signup code, stored hashed, and when it stops working.
+  verificationToken: text("verification_token"),
+  verificationTokenExpiresAt: timestamp("verification_token_expires_at", { withTimezone: true }),
   role: text("role", { enum: ["user", "admin"] }).notNull().default("user"),
   // Admin-granted free access, independent of Stripe.
   compAccess: boolean("comp_access").notNull().default(false),
