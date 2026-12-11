@@ -13,8 +13,10 @@ const migrationsFolder = "./drizzle";
 if (!process.env.DATABASE_URL && existsSync(".env.local")) process.loadEnvFile(".env.local");
 
 async function main() {
-  const url = process.env.DATABASE_URL;
+  let url = process.env.DATABASE_URL;
   if (url) {
+    url = url.replace("-pooler", ""); // Remove Neon pooler from hostname
+    url = url.replace(":6543", ":5432"); // Change port to direct
     const client = postgres(url, { max: 1 });
     await migratePg(drizzlePg(client), { migrationsFolder });
     await client.end();

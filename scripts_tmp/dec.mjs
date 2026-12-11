@@ -1,0 +1,14 @@
+import postgres from 'postgres';
+import crypto from 'node:crypto';
+const url = process.env.DATABASE_URL;
+const sql = postgres(url.replace(':6543/', ':5432/'), { prepare: false, fetch_types: false });
+const rows = await sql`select value from settings where key='whop'`;
+await sql.end();
+const secret = process.env.APP_SECRET;
+const key = crypto.createHash('sha256').update(`settings:${secret}`).digest();
+const val = rows[0].value;
+const raw = Buffer.from(val.slice(3), 'base64');
+const d = crypto.createDecipheriv('aes-256-gcm', key, raw.subarray(0,12));
+d.setAuthTag(raw.subarray(12,28));
+const out = Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
+console.log(out);

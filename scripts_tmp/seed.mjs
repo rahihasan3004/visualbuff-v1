@@ -1,0 +1,11 @@
+import postgres from 'postgres';
+import crypto from 'node:crypto';
+const url = process.env.DATABASE_URL;
+const sql = postgres(url.replace(':6543/', ':5432/'), { prepare: false, fetch_types: false });
+const token = crypto.randomBytes(32).toString('base64url');
+const hash = crypto.createHash('sha256').update(token).digest('hex');
+const email = `qa-${Date.now()}@example.com`;
+const [u] = await sql`insert into users (email, name, email_verified, role) values (${email}, 'QA User', true, 'user') returning id`;
+await sql`insert into sessions (token_hash, user_id, expires_at) values (${hash}, ${u.id}, now() + interval '30 days')`;
+console.log(JSON.stringify({ userId: u.id, email, token }));
+await sql.end();
