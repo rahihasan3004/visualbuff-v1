@@ -81,8 +81,13 @@ export async function startCheckout(form: FormData) {
         })
       : await create();
     redirect(checkout.purchase_url);
-  } finally {
+  } catch (e) {
+    // redirect() navigates by throwing NEXT_REDIRECT: that is a success, so the lock must stay for 30 seconds.
+    // Only a real Whop failure clears it, so the user can try again at once.
+    const digest = typeof e === "object" && e !== null ? (e as { digest?: unknown }).digest : undefined;
+    if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT")) throw e;
     await db.update(users).set({ checkoutLockedUntil: null }).where(eq(users.id, user.id));
+    throw e;
   }
 }
 

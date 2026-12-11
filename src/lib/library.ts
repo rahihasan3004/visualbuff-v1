@@ -1,6 +1,7 @@
 import { memo } from "./memo";
 import "server-only";
 import JSZip from "jszip";
+import { del } from "@vercel/blob";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { libraryFiles, libraryItems, type LibraryItem } from "@/db/schema";
@@ -210,21 +211,30 @@ export async function importPack(input: {
     (input.previews ?? []).map(async (p) => ({ path: p.path, contentType: p.contentType, size: p.data.length, ...(await storeFile(`pack/${slug}/${p.path}`, p.data, p.contentType)) })),
   );
   const meta = { ...input.meta, category: input.category, ...(count !== null ? { files: count } : {}) };
-  const { item, old } = await db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(libraryItems).where(and(eq(libraryItems.kind, "pack"), eq(libraryItems.slug, slug)));
-    const values = { name: input.name || titleCase(slug), description: input.description, meta: { ...existing?.meta, ...meta }, tags: input.tags, updatedAt: new Date() };
-    const [item] = existing
-      ? await tx
-          .update(libraryItems)
-          .set({ ...values, version: existing.version + 1, ...(input.publish ? { published: true } : {}) })
-          .where(eq(libraryItems.id, existing.id))
-          .returning()
-      : await tx.insert(libraryItems).values({ kind: "pack", slug, ...values, published: input.publish }).returning();
-    const old = await tx.select({ url: libraryFiles.url }).from(libraryFiles).where(eq(libraryFiles.itemId, item.id));
-    await tx.delete(libraryFiles).where(eq(libraryFiles.itemId, item.id));
-    await tx.insert(libraryFiles).values([{ path: "pack.zip", contentType: "application/zip", ...file }, ...previews].map((f) => ({ ...f, itemId: item.id })));
-    return { item, old };
-  });
+  let saved: { item: LibraryItem; old: { url: string | null }[] };
+  try {
+    saved = await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(libraryItems).where(and(eq(libraryItems.kind, "pack"), eq(libraryItems.slug, slug)));
+      const values = { name: input.name || titleCase(slug), description: input.description, meta: { ...existing?.meta, ...meta }, tags: input.tags, updatedAt: new Date() };
+      const [item] = existing
+        ? await tx
+            .update(libraryItems)
+            .set({ ...values, version: existing.version + 1, ...(input.publish ? { published: true } : {}) })
+            .where(eq(libraryItems.id, existing.id))
+            .returning()
+        : await tx.insert(libraryItems).values({ kind: "pack", slug, ...values, published: input.publish }).returning();
+      const old = await tx.select({ url: libraryFiles.url }).from(libraryFiles).where(eq(libraryFiles.itemId, item.id));
+      await tx.delete(libraryFiles).where(eq(libraryFiles.itemId, item.id));
+      await tx.insert(libraryFiles).values([{ path: "pack.zip", contentType: "application/zip", ...file }, ...previews].map((f) => ({ ...f, itemId: item.id })));
+      return { item, old };
+    });
+  } catch (e) {
+    // The database write failed, so delete the ZIP already uploaded to Blob (and its previews); otherwise they leak.
+    if (file.url && file.url.includes(".blob.vercel-storage.com")) await del(file.url).catch(() => {});
+    await removeStored(previews.map((p) => p.url));
+    throw e;
+  }
+  const { item, old } = saved;
   await removeStored(old.map((o) => o.url).filter((u) => u !== file.url));
   return { item, files: count ?? 1, skipped: [] };
 }

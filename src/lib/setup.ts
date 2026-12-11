@@ -11,6 +11,13 @@ import { getRaw, setRaw } from "./settings";
 
 const g = globalThis as unknown as { __adminExists?: boolean };
 
+// A short code is easy to guess, so refuse to boot with one. Remove SETUP_CODE and a random code is printed instead.
+const envSetupCode = process.env.SETUP_CODE?.trim();
+if (envSetupCode && envSetupCode.length < 8) {
+  console.error("CRITICAL: SETUP_CODE is shorter than 8 characters. Set a longer code, or remove it.");
+  throw new Error("SETUP_CODE must be at least 8 characters long.");
+}
+
 export async function adminExists(): Promise<boolean> {
   if (g.__adminExists) return true;
   const [{ n }] = await db.select({ n: count() }).from(users).where(eq(users.role, "admin"));

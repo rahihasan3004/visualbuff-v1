@@ -36,12 +36,12 @@ async function handleToken(req: Request) {
     if (!code || !verifier) return oauthError("invalid_request", "code and code_verifier are required");
     // Read first and check every value, so a bad request never burns a good code.
     const [row] = await db.select().from(oauthCodes).where(eq(oauthCodes.codeHash, sha256(code)));
-    const redirectUri = p.get("redirect_uri");
     if (
       !row ||
       row.clientId !== clientId ||
       row.expiresAt < new Date() ||
-      (redirectUri !== null && redirectUri !== row.redirectUri) ||
+      // The code was issued for one redirect address, so the exchange must repeat it exactly.
+      (row.redirectUri && p.get("redirect_uri") !== row.redirectUri) ||
       !pkceMatches(verifier, row.codeChallenge)
     ) {
       return oauthError("invalid_grant", "Authorization code is invalid or expired");

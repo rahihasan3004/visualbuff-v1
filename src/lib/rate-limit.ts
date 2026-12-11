@@ -23,5 +23,8 @@ export async function overLimit(key: string, max: number, windowSeconds: number)
   return row.hits > max;
 }
 
-// Vercel sets this header itself, so visitors can't fake it.
-export const clientIp = async () => (await headers()).get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+// Vercel sets these headers itself, so visitors can't fake them. x-real-ip wins; x-forwarded-for is the fallback.
+export const clientIp = async () => {
+  const h = await headers();
+  return h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+};

@@ -16,15 +16,21 @@ export async function createApiKey(_: KeyState, form: FormData): Promise<KeyStat
   const name = String(form.get("name") ?? "").trim().slice(0, 60) || "API key";
   const { key, prefix, hash } = newApiKey();
   // Count and insert in one transaction, so two clicks can't pass the limit together.
-  const created = await db.transaction(async (tx) => {
-    const [{ n }] = await tx
-      .select({ n: count() })
-      .from(apiKeys)
-      .where(and(eq(apiKeys.userId, user.id), isNull(apiKeys.revokedAt)));
-    if (n >= MAX_KEYS) return false;
-    await tx.insert(apiKeys).values({ userId: user.id, name, prefix, hash });
-    return true;
-  });
+  let created: boolean;
+  try {
+    created = await db.transaction(async (tx) => {
+      const [{ n }] = await tx
+        .select({ n: count() })
+        .from(apiKeys)
+        .where(and(eq(apiKeys.userId, user.id), isNull(apiKeys.revokedAt)));
+      if (n >= MAX_KEYS) throw new Error("Limit reached");
+      await tx.insert(apiKeys).values({ userId: user.id, name, prefix, hash });
+      return true;
+    });
+  } catch (e) {
+    if (!(e instanceof Error && e.message === "Limit reached")) throw e;
+    created = false;
+  }
   if (!created) return { error: `You can have up to ${MAX_KEYS} active keys. Revoke one first.` };
   revalidatePath("/dashboard");
   return { key };

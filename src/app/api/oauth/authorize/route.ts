@@ -33,8 +33,10 @@ export async function POST(req: Request) {
     return Response.redirect(target.toString(), 302);
   }
 
+  // PKCE only: S256, and the challenge is a 43-character base64url SHA-256 digest. Anything else is refused.
+  if (get("code_challenge_method") !== "S256") return new Response("code_challenge_method must be S256", { status: 400 });
   const challenge = get("code_challenge");
-  if (!challenge) return new Response("Missing code_challenge", { status: 400 });
+  if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) return new Response("Invalid code_challenge", { status: 400 });
   const code = randomToken();
   await db.insert(oauthCodes).values({
     codeHash: sha256(code),

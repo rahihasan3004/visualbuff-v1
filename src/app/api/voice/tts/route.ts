@@ -12,9 +12,9 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   const userId = verifyTtsLink(new URL(req.url).searchParams);
   if (!userId) return Response.json({ error: "Link expired or invalid. Call get_voice again for a new one." }, { status: 403 });
-  // The link lives 2 hours and can be shared, so the account itself is capped: 30 calls per 5 minutes.
-  if (await overLimit(`tts:${userId}`, 30, 300)) {
-    return Response.json({ error: "Too many voice requests. Wait a few minutes and try again." }, { status: 429, headers: { "retry-after": "300" } });
+  // The link lives 2 hours and can be shared, so the account itself is capped: 600 calls per minute.
+  if (await overLimit(`tts:${userId}`, 600, 60)) {
+    return Response.json({ error: "Too many voice requests. Wait a minute and try again." }, { status: 429, headers: { "retry-after": "60" } });
   }
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user || !(await getAccess(user)).active) return Response.json({ error: "An active subscription is needed." }, { status: 402 });

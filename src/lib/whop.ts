@@ -154,6 +154,15 @@ export async function syncMembership(m: Membership) {
     console.warn(`Whop membership ${m.id} is for plan ${planId}, but the checkout expected ${expectedPlanId}; no access was granted`);
     return;
   }
+  // Without metadata the purchase came straight from Whop's store, so the plan id must be one of our own
+  // plans.stripePriceId values. An unknown product never grants access.
+  if (!expectedPlanId) {
+    const [own] = await db.select({ id: plans.id }).from(plans).where(eq(plans.stripePriceId, planId));
+    if (!own) {
+      console.warn(`Whop membership ${m.id} is for plan ${planId}, which is not one of our plans; no access was granted`);
+      return;
+    }
+  }
   // The Whop store also sells other products, and their webhooks arrive here too: only site plans count.
   const [sitePlan] = await planForPrice(planId);
   if (!sitePlan) return;
@@ -199,6 +208,21 @@ export async function syncMembership(m: Membership) {
     cancelAtPeriodEnd: Boolean(m.cancel_at_period_end),
     updatedAt: new Date(),
   };
+  // A second purchase replaces the first: cancel the old Whop membership at the provider first, so it stops
+  // charging. A failed cancel is logged only; the site must still show the membership the user just paid for.
+  if (ACTIVE_STATUSES.includes(status)) {
+    const old = await db
+      .select({ id: subscriptions.id })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
+    for (const row of old) {
+      try {
+        await whop(`/memberships/${row.id}/cancel`, {});
+      } catch (e) {
+        console.error(`Whop cancel failed for replaced membership ${row.id}`, e);
+      }
+    }
+  }
   const [before] = await db.select({ status: subscriptions.status }).from(subscriptions).where(eq(subscriptions.id, m.id));
   // One transaction: the subscription row, the older row it replaces, the pending row and the picks all change
   // together, so a failure half-way can't leave a user with two active rows or a deleted pending purchase.
@@ -290,5 +314,23 @@ export async function reconcileMemberships() {
       console.error(`Whop reconcile failed for ${row.id}`, e);
     }
   }
-  return { checked: rows.length, changed };
+
+  // A webhook can be lost, so every active membership at Whop is checked too: a paid membership that has no
+  // row here is synced now. Only memberships from a site checkout carry a user id, so only those can be added.
+  let recovered = 0;
+  try {
+    const list = await whop<{ data?: unknown[]; memberships?: unknown[] }>("/memberships?status=active&first=100");
+    const all = list.data ?? list.memberships ?? [];
+    for (const raw of all) {
+      const m = raw as Membership;
+      if (!m?.id || !m.plan?.id || !m.metadata?.userId) continue;
+      const [row] = await db.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, m.id));
+      if (row) continue;
+      await syncMembership(m);
+      recovered++;
+    }
+  } catch (e) {
+    console.error("Whop membership scan failed", e);
+  }
+  return { checked: rows.length, changed, recovered };
 }

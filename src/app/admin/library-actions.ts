@@ -115,10 +115,22 @@ export async function uploadPack(_: LibraryFormState, form: FormData): Promise<L
     if (uploadKey) {
       // The pack ZIP stays where the browser put it; the Companion downloads it from there.
       if (!/^uploads\/[\w.-]+$/.test(uploadKey)) throw new Error("Unexpected upload address.");
-      r = await importPack({ ...opts, blob: { url: supabasePublicUrl(uploadKey), size: Number(form.get("uploadSize")) || 0 } });
+      try {
+        r = await importPack({ ...opts, blob: { url: supabasePublicUrl(uploadKey), size: Number(form.get("uploadSize")) || 0 } });
+      } catch (e) {
+        // The save failed, so remove the uploaded ZIP instead of leaving it behind.
+        await deleteSupabaseUpload(uploadKey);
+        throw e;
+      }
     } else if (blobUrl) {
       const meta = await fromBlob(blobUrl);
-      r = await importPack({ ...opts, blob: { url: blobUrl, size: meta.size } });
+      try {
+        r = await importPack({ ...opts, blob: { url: blobUrl, size: meta.size } });
+      } catch (e) {
+        // The save failed, so delete the ZIP already uploaded to Blob instead of letting it leak.
+        await del(blobUrl).catch(() => {});
+        throw e;
+      }
     } else {
       const file = form.get("zip");
       if (!(file instanceof File) || file.size === 0) return { error: "Choose a ZIP file." };

@@ -66,6 +66,8 @@ export function safeNext(next: string | null | undefined, fallback = "/dashboard
 export async function requireUser(next?: string): Promise<User> {
   const user = await getCurrentUser();
   if (!user) redirect(`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`);
+  // An account must prove its email before it can use the site, so a future sign-up path can't skip this.
+  if (user.emailVerified !== true) redirect("/login?error=unverified");
   return user;
 }
 

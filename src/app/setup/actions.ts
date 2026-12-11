@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { createSession } from "@/lib/auth";
+import { overLimit, clientIp } from "@/lib/rate-limit";
 import { adminExists, checkSetupCode, ensureSetupCode, finishSetup } from "@/lib/setup";
 
 export type SetupState = { error?: string } | undefined;
@@ -18,6 +19,7 @@ const input = z.object({
 });
 
 export async function completeSetup(_: SetupState, form: FormData): Promise<SetupState> {
+  if (await overLimit(`setup:${await clientIp()}`, 5, 3600)) return { error: "Too many attempts. Try again later." };
   if (await adminExists()) redirect("/login");
   const parsed = input.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };

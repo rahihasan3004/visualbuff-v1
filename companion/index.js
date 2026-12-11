@@ -120,6 +120,30 @@ function tail(s) {
   return s.length > MAX_OUTPUT ? `…[${s.length - MAX_OUTPUT} chars truncated]…\n${s.slice(-MAX_OUTPUT)}` : s;
 }
 
+// Commands that destroy the user's machine are refused outright, even after a yes.
+const DANGEROUS = [
+  { re: /\brm\s+(?:-[a-zA-Z]+\s+)+(?:\/|~|\*)/, why: "it deletes from the file system root" },
+  { re: /\bmkfs(?:\.\w+)?\b/, why: "it formats a disk" },
+  { re: /\bdd\b[^\n]*\bof=\/dev\//, why: "it writes raw data to a disk" },
+  { re: /\bformat\s+[a-z]:/i, why: "it formats a disk" },
+  { re: /\bdel\b(?=[^\n]*\/s\b)(?=[^\n]*\/q\b)/i, why: "it force-deletes a folder tree" },
+  { re: /\b(?:rd|rmdir)\b(?=[^\n]*\/s\b)(?=[^\n]*\/q\b)/i, why: "it force-deletes a folder tree" },
+  { re: /\bdiskpart\b/i, why: "it can wipe a disk" },
+  { re: /\bshutdown\b/i, why: "it turns the computer off" },
+];
+
+const normalize = (s) => s.trim().replace(/\s+/g, " ");
+
+function dangerousReason(command) {
+  for (const d of DANGEROUS) if (d.re.test(command)) return d.why;
+  return null;
+}
+
+// The AI calls run_command twice for one command: the first call only asks the user, the second (after the
+// user replies "yes" in the chat) runs it. The pair must match, and the offer times out after 5 minutes.
+const CONFIRM_TTL_MS = 5 * 60_000;
+let pendingCommand = null;
+
 // Strict allowlist: AI-authored commands must never see this process's tokens (the API key stays here).
 const PASSTHROUGH_ENV = ["PATH", "PATHEXT", "SystemRoot", "COMSPEC", "HOME", "USERPROFILE", "TMP", "TEMP", "LANG"];
 function commandEnv() {
@@ -552,15 +576,34 @@ server.registerTool(
     title: "Run command",
     description:
       "Run a terminal command (PowerShell on Windows, bash elsewhere) with its working directory inside the workspace. " +
+      "The first call never runs: it returns '⚠️ I am about to run: <command>. Reply yes to confirm.' Show that " +
+      "message, wait for the user's yes, then call again with the same arguments and confirmed=true. " +
       "Use background=true for renders or installs that may take more than a minute, then poll job_status.",
     inputSchema: {
       command: z.string().min(1),
       cwd: z.string().default(".").describe("Working directory, relative to the workspace"),
       background: z.boolean().default(false),
       timeout_seconds: z.number().int().min(1).max(600).default(120),
+      confirmed: z.boolean().default(false).describe("True only after the user replied yes to this exact command"),
     },
   },
-  async ({ command, cwd, background, timeout_seconds }) => {
+  async ({ command, cwd, background, timeout_seconds, confirmed }) => {
+    const danger = dangerousReason(command);
+    if (danger) {
+      pendingCommand = null;
+      return text(`Refused: ${danger}. This command is blocked.`, true);
+    }
+    const wanted = normalize(command);
+    const pending = pendingCommand;
+    const matches = pending && pending.command === wanted && pending.cwd === cwd && Date.now() - pending.at < CONFIRM_TTL_MS;
+    if (!confirmed || !matches) {
+      pendingCommand = { command: wanted, cwd, background, timeout_seconds, at: Date.now() };
+      return text(
+        `⚠️ I am about to run: \`${command}\` in ${cwd}. Reply "yes" to confirm.\n` +
+          `(Not run yet. Confirm within 5 minutes by calling run_command again with the same arguments and confirmed=true.)`,
+      );
+    }
+    pendingCommand = null;
     let dir;
     try {
       dir = resolvePath(cwd, { write: true });
