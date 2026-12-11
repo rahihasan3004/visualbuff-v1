@@ -123,13 +123,24 @@ function tail(s) {
 // Commands that destroy the user's machine are refused outright, even after a yes.
 const DANGEROUS = [
   { re: /\brm\s+(?:-[a-zA-Z]+\s+)+(?:\/|~|\*)/, why: "it deletes from the file system root" },
+  { re: /\bRemove-Item\b/i, why: "it deletes files or folders" },
+  { re: /\bri\b/i, why: "it deletes files or folders" },
+  // Any del/erase: without /s /q a simple check is bypassed, so all of them are refused.
+  { re: /\b(?:del|erase)\b/i, why: "it deletes files or folders" },
   { re: /\bmkfs(?:\.\w+)?\b/, why: "it formats a disk" },
   { re: /\bdd\b[^\n]*\bof=\/dev\//, why: "it writes raw data to a disk" },
   { re: /\bformat\s+[a-z]:/i, why: "it formats a disk" },
-  { re: /\bdel\b(?=[^\n]*\/s\b)(?=[^\n]*\/q\b)/i, why: "it force-deletes a folder tree" },
   { re: /\b(?:rd|rmdir)\b(?=[^\n]*\/s\b)(?=[^\n]*\/q\b)/i, why: "it force-deletes a folder tree" },
   { re: /\bdiskpart\b/i, why: "it can wipe a disk" },
   { re: /\bshutdown\b/i, why: "it turns the computer off" },
+  // Piping a download into a shell runs code from the internet with no review.
+  { re: /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|dash)\b/i, why: "it runs a script downloaded from the internet" },
+  { re: /\bchmod\s+(?:-R\s+)?0?777\b/i, why: "it makes files open to everyone" },
+  { re: /\bsudo\b/i, why: "it asks for administrator rights" },
+  { re: /\bsu\b/i, why: "it switches to another user" },
+  { re: /\bkill\b[^\n]*(?:-9\b|-KILL\b)/i, why: "it force-stops a process" },
+  { re: /\btaskkill\b/i, why: "it force-stops a process" },
+  { re: /\bpkill\b/i, why: "it force-stops a process" },
 ];
 
 const normalize = (s) => s.trim().replace(/\s+/g, " ");

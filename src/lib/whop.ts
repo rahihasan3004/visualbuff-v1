@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, lt, ne, or, sql } from "drizzle-orm";
 import { db, type DB } from "@/db";
 import { effects, libraryItems, pendingMemberships, plans, subscriptions, users, type Plan } from "@/db/schema";
 import { ACTIVE_STATUSES, planForPrice } from "./access";
@@ -72,11 +72,17 @@ type Membership = {
   status: string;
   user?: { email?: string | null } | null;
   plan?: { id: string } | null;
+  // Whop API v1 sends variant_id (the plan) and current_period_end; the old names stay as fallbacks.
+  variant_id?: string | null;
   metadata?: { userId?: string; expectedPlanId?: string } | null;
   renewal_period_start?: string | null;
   renewal_period_end?: string | null;
+  current_period_end?: string | null;
   cancel_at_period_end?: boolean;
 };
+
+const membershipPlanId = (m: Membership) => m.variant_id?.trim() || m.plan?.id?.trim() || null;
+const membershipPeriodEnd = (m: Membership) => m.current_period_end ?? m.renewal_period_end ?? null;
 
 // A metadata user id is a uuid; anything else would make Postgres throw instead of falling back.
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -142,7 +148,7 @@ async function queuePendingClaim(m: Membership, email: string) {
 export async function syncMembership(m: Membership) {
   // Whop sends no plan id for a 100% discounted (promo code) payment. There is then nothing safe to
   // match, so no access is granted: a free purchase must never unlock a paid plan.
-  const planId = m.plan?.id;
+  const planId = membershipPlanId(m);
   if (!planId) {
     console.warn(`Whop membership ${m.id} has no plan id, so no access was granted`);
     return;
@@ -191,13 +197,42 @@ export async function syncMembership(m: Membership) {
     return;
   }
   const toDate = (s?: string | null) => (s ? new Date(s) : null);
-  const periodEnd = toDate(m.renewal_period_end);
+  const periodEnd = toDate(membershipPeriodEnd(m));
   // A paid membership always has a period end. Without one the plan would never expire, so the row is
   // stored as inactive and no access is granted.
   let status = m.status;
   if (ACTIVE_STATUSES.includes(status) && !periodEnd) {
-    console.warn(`Whop membership ${m.id} is active but has no renewal_period_end, so it is stored as inactive`);
+    console.warn(`Whop membership ${m.id} is active but has no current_period_end, so it is stored as inactive`);
     status = "inactive";
+  }
+  // A second purchase replaces the first: cancel the old Whop membership at the provider, so it stops charging.
+  // A late webhook for a membership that a newer one already replaced must never cancel or unseat the new one.
+  if (ACTIVE_STATUSES.includes(status)) {
+    const old = await db
+      .select({ id: subscriptions.id, priceId: subscriptions.priceId, currentPeriodEnd: subscriptions.currentPeriodEnd })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
+    const superseded = Boolean(
+      periodEnd && old.some((row) => row.priceId === planId && row.currentPeriodEnd && row.currentPeriodEnd >= periodEnd),
+    );
+    if (superseded) {
+      // This membership is older than the active one for the same plan: keep it as a closed record only.
+      console.warn(`Whop membership ${m.id} is older than the active membership for plan ${planId}; it was stored as inactive`);
+      status = "inactive";
+    } else {
+      // Cancel an old membership only when it ends before the new one, or when it is for a different plan.
+      // A failed cancel is logged only; the site must still show the membership the user just paid for.
+      for (const row of old) {
+        const older = Boolean(periodEnd && row.currentPeriodEnd && row.currentPeriodEnd < periodEnd);
+        const otherPlan = row.priceId !== planId;
+        if (!older && !otherPlan) continue;
+        try {
+          await whop(`/memberships/${row.id}/cancel`, {});
+        } catch (e) {
+          console.error(`Whop cancel failed for replaced membership ${row.id}`, e);
+        }
+      }
+    }
   }
   const values = {
     userId,
@@ -208,21 +243,6 @@ export async function syncMembership(m: Membership) {
     cancelAtPeriodEnd: Boolean(m.cancel_at_period_end),
     updatedAt: new Date(),
   };
-  // A second purchase replaces the first: cancel the old Whop membership at the provider first, so it stops
-  // charging. A failed cancel is logged only; the site must still show the membership the user just paid for.
-  if (ACTIVE_STATUSES.includes(status)) {
-    const old = await db
-      .select({ id: subscriptions.id })
-      .from(subscriptions)
-      .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
-    for (const row of old) {
-      try {
-        await whop(`/memberships/${row.id}/cancel`, {});
-      } catch (e) {
-        console.error(`Whop cancel failed for replaced membership ${row.id}`, e);
-      }
-    }
-  }
   const [before] = await db.select({ status: subscriptions.status }).from(subscriptions).where(eq(subscriptions.id, m.id));
   // One transaction: the subscription row, the older row it replaces, the pending row and the picks all change
   // together, so a failure half-way can't leave a user with two active rows or a deleted pending purchase.
@@ -233,7 +253,15 @@ export async function syncMembership(m: Membership) {
       await tx
         .update(subscriptions)
         .set({ status: "inactive", updatedAt: new Date() })
-        .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
+        .where(
+          and(
+            eq(subscriptions.userId, userId),
+            inArray(subscriptions.status, ACTIVE_STATUSES),
+            ne(subscriptions.id, m.id),
+            // A late webhook for an older membership must not switch off a newer one for the same plan.
+            periodEnd ? or(lte(subscriptions.currentPeriodEnd, periodEnd), ne(subscriptions.priceId, planId)) : undefined,
+          ),
+        );
     }
     await tx.insert(subscriptions).values({ id: m.id, ...values }).onConflictDoUpdate({ target: subscriptions.id, set: values });
     // The payment is attached now, so a pending copy (from before accounts were auto-created) is no longer needed.
@@ -296,17 +324,26 @@ export async function reconcileMemberships() {
   let changed = 0;
   for (const row of rows) {
     try {
-      const m = await whop<{ status?: string; plan_id?: string; current_period_start?: string | null; current_period_end?: string | null; cancel_at_period_end?: boolean }>(`/memberships/${row.id}`);
+      const m = await whop<{
+        status?: string;
+        variant_id?: string | null;
+        plan?: { id?: string } | null;
+        plan_id?: string;
+        current_period_start?: string | null;
+        current_period_end?: string | null;
+        renewal_period_end?: string | null;
+        cancel_at_period_end?: boolean;
+      }>(`/memberships/${row.id}`);
       if (!m.status) continue;
-      const end = m.current_period_end ?? row.currentPeriodEnd?.toISOString();
+      const end = m.current_period_end ?? m.renewal_period_end ?? row.currentPeriodEnd?.toISOString();
       if (m.status === row.status && end === row.currentPeriodEnd?.toISOString()) continue;
       await syncMembership({
         id: row.id,
         status: m.status,
-        plan: { id: m.plan_id ?? row.priceId },
+        variant_id: m.variant_id ?? m.plan?.id ?? m.plan_id ?? row.priceId,
         metadata: { userId: row.userId },
         renewal_period_start: m.current_period_start ?? row.currentPeriodStart?.toISOString(),
-        renewal_period_end: end,
+        current_period_end: end,
         cancel_at_period_end: m.cancel_at_period_end,
       });
       changed++;
@@ -323,7 +360,7 @@ export async function reconcileMemberships() {
     const all = list.data ?? list.memberships ?? [];
     for (const raw of all) {
       const m = raw as Membership;
-      if (!m?.id || !m.plan?.id || !m.metadata?.userId) continue;
+      if (!m?.id || !membershipPlanId(m) || !m.metadata?.userId) continue;
       const [row] = await db.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, m.id));
       if (row) continue;
       await syncMembership(m);

@@ -34,7 +34,9 @@ export async function POST(req: Request) {
   }
 
   // PKCE only: S256, and the challenge is a 43-character base64url SHA-256 digest. Anything else is refused.
-  if (get("code_challenge_method") !== "S256") return new Response("code_challenge_method must be S256", { status: 400 });
+  // The consent form may send the method; when it does not, S256 is the only method this server accepts.
+  const method = get("code_challenge_method") || "S256";
+  if (method !== "S256") return new Response("code_challenge_method must be S256", { status: 400 });
   const challenge = get("code_challenge");
   if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) return new Response("Invalid code_challenge", { status: 400 });
   const code = randomToken();

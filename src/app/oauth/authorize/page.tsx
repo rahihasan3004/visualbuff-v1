@@ -71,6 +71,7 @@ export default async function AuthorizePage(props: PageProps<"/oauth/authorize">
           {["client_id", "redirect_uri", "state", "code_challenge", "resource"].map((k) => (
             <input key={k} type="hidden" name={k} value={p[k] ?? ""} />
           ))}
+          <input type="hidden" name="code_challenge_method" value="S256" />
           <button name="decision" value="deny" className="btn-ghost flex-1">
             Cancel
           </button>

@@ -64,7 +64,11 @@ export async function GET(req: Request) {
   if (!user) {
     [user] = await db.select().from(users).where(eq(users.email, email));
     if (user) {
-      await db.update(users).set({ googleId: info.sub }).where(eq(users.id, user.id));
+      // Google proved this address, so a password account that never verified now counts as verified.
+      await db
+        .update(users)
+        .set({ googleId: info.sub, ...(user.emailVerified ? {} : { emailVerified: true }) })
+        .where(eq(users.id, user.id));
     } else {
       [user] = await db
         .insert(users)
@@ -74,6 +78,9 @@ export async function GET(req: Request) {
       await sendEmail("welcome", user.email, { name: user.name });
       await claimPendingMemberships(user.email);
     }
+  } else if (!user.emailVerified) {
+    // Found by Google id: Google already verified the address, so finish verifying the account too.
+    await db.update(users).set({ emailVerified: true }).where(eq(users.id, user.id));
   }
   await createSession(user.id);
   return Response.redirect(`${baseUrl()}${next}`, 302);

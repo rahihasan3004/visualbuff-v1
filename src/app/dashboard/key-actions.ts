@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { apiKeys, oauthTokens } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
@@ -19,6 +19,9 @@ export async function createApiKey(_: KeyState, form: FormData): Promise<KeyStat
   let created: boolean;
   try {
     created = await db.transaction(async (tx) => {
+      // One transaction-scoped lock per user, so two parallel requests count and insert one at a time.
+      // A plain FOR UPDATE is not allowed with count(), so this advisory lock guards the limit.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${user.id}))`);
       const [{ n }] = await tx
         .select({ n: count() })
         .from(apiKeys)

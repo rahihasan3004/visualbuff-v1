@@ -8,7 +8,7 @@ import { libraryFiles, libraryItems, type LibraryItem } from "@/db/schema";
 import { baseUrl } from "./config";
 import { sign, verifySignature } from "./crypto";
 import { filesFromZip, type IncomingFile } from "./engine-files";
-import { contentTypeFor, directUpload, knownType, readStored, removeStored, storeFile } from "./storage";
+import { contentTypeFor, deleteSupabaseUpload, directUpload, knownType, readStored, removeStored, storeFile } from "./storage";
 
 // The style library and resource packs.
 //
@@ -94,6 +94,13 @@ function firstParagraph(md: string) {
 const pick = (paths: string[], names: readonly string[]) => names.find((n) => paths.includes(n)) ?? null;
 
 export type ImportResult = { item: LibraryItem; files: number; skipped: string[] };
+
+// The uploads key inside a Supabase Storage public URL (…/object/public/library/uploads/…).
+function supabaseUploadKey(url: string): string | null {
+  const marker = "/object/public/library/uploads/";
+  const i = url.indexOf(marker);
+  return i >= 0 ? decodeURIComponent(url.slice(i + marker.length)) : null;
+}
 
 // Imports (or replaces) a style from its ZIP.
 export async function importShelfZip(input: {
@@ -229,8 +236,13 @@ export async function importPack(input: {
       return { item, old };
     });
   } catch (e) {
-    // The database write failed, so delete the ZIP already uploaded to Blob (and its previews); otherwise they leak.
-    if (file.url && file.url.includes(".blob.vercel-storage.com")) await del(file.url).catch(() => {});
+    // The database write failed, so delete the ZIP (and its previews) instead of letting them leak. The ZIP can
+    // come from the form (stored just now), a Blob upload or a Supabase Storage upload; each is removed here.
+    if (file.url?.includes("supabase.co/storage")) {
+      const key = supabaseUploadKey(file.url);
+      if (key) await deleteSupabaseUpload(`uploads/${key}`);
+      else await removeStored([file.url]);
+    } else if (file.url && file.url.includes(".blob.vercel-storage.com")) await del(file.url).catch(() => {});
     await removeStored(previews.map((p) => p.url));
     throw e;
   }
