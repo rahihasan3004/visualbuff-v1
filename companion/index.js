@@ -116,13 +116,21 @@ function pruneJobs() {
   }
 }
 
+function prunePendingCommands() {
+  const now = Date.now();
+  for (const [id, p] of pendingCommands) {
+    if (now - p.at > CONFIRM_TTL_MS) pendingCommands.delete(id);
+  }
+}
+
 function tail(s) {
   return s.length > MAX_OUTPUT ? `…[${s.length - MAX_OUTPUT} chars truncated]…\n${s.slice(-MAX_OUTPUT)}` : s;
 }
 
-// Commands that destroy the user's machine are refused outright, even after a yes.
+// Commands that are risky require confirmation before they run. Safe commands run immediately.
 const DANGEROUS = [
   { re: /\brm\s+(?:-[a-zA-Z]+\s+)+(?:\/|~|\*)/, why: "it deletes from the file system root" },
+  { re: /\brm\s+(-[a-zA-Z]+\s+)*-[a-zA-Z]*r/i, why: "it recursively deletes files or folders" },
   { re: /\bRemove-Item\b/i, why: "it deletes files or folders" },
   { re: /\bri\b/i, why: "it deletes files or folders" },
   // Any del/erase: without /s /q a simple check is bypassed, so all of them are refused.
@@ -141,6 +149,19 @@ const DANGEROUS = [
   { re: /\bkill\b[^\n]*(?:-9\b|-KILL\b)/i, why: "it force-stops a process" },
   { re: /\btaskkill\b/i, why: "it force-stops a process" },
   { re: /\bpkill\b/i, why: "it force-stops a process" },
+  { re: /\bpython(?:3)?\s+-c\b/i, why: "it runs inline Python code" },
+  { re: /\bnode\s+-e\b/i, why: "it runs inline Node code" },
+  { re: /\bperl\s+-e\b/i, why: "it runs inline Perl code" },
+  { re: /\bgit\s+clean\b/i, why: "it removes untracked files" },
+  { re: /\bcipher\b/i, why: "it can wipe or encrypt data" },
+  { re: /\bvssadmin\b/i, why: "it manages shadow copies" },
+  { re: /\bmv\b/i, why: "it moves or renames files" },
+  { re: /\btruncate\b/i, why: "it empties files" },
+  { re: /\bdoas\b/i, why: "it asks for administrator rights" },
+  { re: /\bpkexec\b/i, why: "it asks for administrator rights" },
+  { re: /\breboot\b/i, why: "it restarts the computer" },
+  { re: /\bpoweroff\b/i, why: "it turns the computer off" },
+  { re: /\b(?:bash|sh|powershell|cmd)\b/i, why: "it spawns a nested shell" },
 ];
 
 const normalize = (s) => s.trim().replace(/\s+/g, " ");
@@ -150,10 +171,10 @@ function dangerousReason(command) {
   return null;
 }
 
-// The AI calls run_command twice for one command: the first call only asks the user, the second (after the
-// user replies "yes" in the chat) runs it. The pair must match, and the offer times out after 5 minutes.
+// Dangerous commands return confirmation_required with a request_id and run only via confirm_command.
+// Safe commands run immediately through executeCommand.
 const CONFIRM_TTL_MS = 5 * 60_000;
-let pendingCommand = null;
+const pendingCommands = new Map();
 
 // Strict allowlist: AI-authored commands must never see this process's tokens (the API key stays here).
 const PASSTHROUGH_ENV = ["PATH", "PATHEXT", "SystemRoot", "COMSPEC", "HOME", "USERPROFILE", "TMP", "TEMP", "LANG"];
@@ -209,6 +230,25 @@ function jobReport(job) {
   const secs = ((Date.now() - job.startedAt) / 1000).toFixed(1);
   const state = job.done ? `exit code ${job.exitCode}` : `still running (${secs}s)`;
   return `[job ${job.id}] ${state}\n$ ${job.command}\n${tail(job.output) || "(no output)"}`;
+}
+
+async function executeCommand({ command, cwd, background, timeout_seconds }) {
+  let dir;
+  try {
+    dir = resolvePath(cwd ?? ".", { write: true });
+    mkdirSync(dir, { recursive: true });
+  } catch (e) {
+    return text(e.message, true);
+  }
+  const job = startProcess(command, dir);
+  if (background) return text(`Started job ${job.id} in ${dir}. Poll with job_status.`);
+  const secs = timeout_seconds ?? 120;
+  const timedOut = await Promise.race([
+    job.finished.then(() => false),
+    new Promise((r) => setTimeout(() => r(true), secs * 1000)),
+  ]);
+  if (timedOut) return text(`${jobReport(job)}\n\nStill running after ${secs}s; it continues as job ${job.id}. Poll with job_status.`);
+  return text(jobReport(job), job.exitCode !== 0);
 }
 
 // ---------- Server ----------
@@ -587,46 +627,56 @@ server.registerTool(
     title: "Run command",
     description:
       "Run a terminal command (PowerShell on Windows, bash elsewhere) with its working directory inside the workspace. " +
-      "The first call never runs: it returns '⚠️ I am about to run: <command>. Reply yes to confirm.' Show that " +
-      "message, wait for the user's yes, then call again with the same arguments and confirmed=true. " +
+      "Safe commands run immediately and return their output. Dangerous commands (rm -rf, sudo, format, mkfs, dd, shutdown, reboot, del /s /q, mv, truncate, shell interpreters, etc.) " +
+      "require confirmation: this call returns a confirmation_required status with a request_id. " +
+      "Show the proposed command to the user, wait for the user to reply \"yes\", then call confirm_command with that request_id. " +
+      "The AI must never call confirm_command without the user's explicit yes. " +
       "Use background=true for renders or installs that may take more than a minute, then poll job_status.",
     inputSchema: {
       command: z.string().min(1),
       cwd: z.string().default(".").describe("Working directory, relative to the workspace"),
       background: z.boolean().default(false),
       timeout_seconds: z.number().int().min(1).max(600).default(120),
-      confirmed: z.boolean().default(false).describe("True only after the user replied yes to this exact command"),
     },
   },
-  async ({ command, cwd, background, timeout_seconds, confirmed }) => {
+  async ({ command, cwd, background, timeout_seconds }) => {
     const danger = dangerousReason(command);
     if (danger) {
-      pendingCommand = null;
-      return text(`Refused: ${danger}. This command is blocked.`, true);
-    }
-    const wanted = normalize(command);
-    const pending = pendingCommand;
-    const matches = pending && pending.command === wanted && pending.cwd === cwd && Date.now() - pending.at < CONFIRM_TTL_MS;
-    if (!confirmed || !matches) {
-      pendingCommand = { command: wanted, cwd, background, timeout_seconds, at: Date.now() };
+      const wanted = normalize(command);
+      const requestId = randomUUID();
+      pendingCommands.set(requestId, { command: wanted, rawCommand: command, cwd, background, timeout_seconds, at: Date.now() });
+      prunePendingCommands();
       return text(
-        `⚠️ I am about to run: \`${command}\` in ${cwd}. Reply "yes" to confirm.\n` +
-          `(Not run yet. Confirm within 5 minutes by calling run_command again with the same arguments and confirmed=true.)`,
+        `confirmation_required\nrequest_id: ${requestId}\ncommand: ${command}\ncwd: ${cwd}\n` +
+          `⚠️ Dangerous command (${danger}): I am about to run \`${command}\` in ${cwd}. Reply "yes" to confirm, then call confirm_command with request_id "${requestId}".`,
       );
     }
-    pendingCommand = null;
-    let dir;
-    try {
-      dir = resolvePath(cwd, { write: true });
-      mkdirSync(dir, { recursive: true });
-    } catch (e) {
-      return text(e.message, true);
+    return executeCommand({ command, cwd, background, timeout_seconds });
+  },
+);
+
+server.registerTool(
+  "confirm_command",
+  {
+    title: "Confirm and run command",
+    description:
+      "Run a command that run_command proposed, after the user explicitly replied \"yes\". " +
+      "Pass the request_id from the confirmation_required response. Never call this without the user's yes.",
+    inputSchema: {
+      request_id: z.string().min(1),
+    },
+  },
+  async ({ request_id }) => {
+    const pending = pendingCommands.get(request_id);
+    if (!pending) {
+      return text(`No pending command for request_id ${request_id}.`, true);
     }
-    const job = startProcess(command, dir);
-    if (background) return text(`Started job ${job.id} in ${dir}. Poll with job_status.`);
-    const timedOut = await Promise.race([job.finished.then(() => false), new Promise((r) => setTimeout(() => r(true), timeout_seconds * 1000))]);
-    if (timedOut) return text(`${jobReport(job)}\n\nStill running after ${timeout_seconds}s; it continues as job ${job.id}. Poll with job_status.`);
-    return text(jobReport(job), job.exitCode !== 0);
+    if (Date.now() - pending.at > CONFIRM_TTL_MS) {
+      pendingCommands.delete(request_id);
+      return text(`Confirmation expired for request_id ${request_id}.`, true);
+    }
+    pendingCommands.delete(request_id);
+    return executeCommand({ command: pending.rawCommand, cwd: pending.cwd, background: pending.background, timeout_seconds: pending.timeout_seconds });
   },
 );
 

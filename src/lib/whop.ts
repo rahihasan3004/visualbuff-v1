@@ -79,6 +79,8 @@ type Membership = {
   renewal_period_end?: string | null;
   current_period_end?: string | null;
   cancel_at_period_end?: boolean;
+  initial_price?: { amount?: string | null } | null;
+  renewal_price?: { amount?: string | null } | null;
 };
 
 const membershipPlanId = (m: Membership) => m.variant_id?.trim() || m.plan?.id?.trim() || null;
@@ -173,6 +175,18 @@ export async function syncMembership(m: Membership) {
   const [sitePlan] = await planForPrice(planId);
   if (!sitePlan) return;
 
+  // A 100%-off promo code makes both prices zero. That must never unlock a paid plan, so such a
+  // membership is treated as free/trial and grants no paid access (a genuine trial is allowed).
+  const initialAmount = Number(m.initial_price?.amount ?? NaN);
+  const renewalAmount = m.renewal_price?.amount == null ? NaN : Number(m.renewal_price.amount);
+  if (initialAmount === 0 && renewalAmount === 0) {
+    const isTrial = m.status === "trialing" || /trial/i.test(sitePlan.name ?? "") || /trial/i.test(planId);
+    if (!isTrial) {
+      console.warn(`Whop membership ${m.id} is free (0 price via promo code), so no paid access was granted`);
+      return;
+    }
+  }
+
   // A checkout from this site carries the user id, which is the only thing trusted then: the Whop account's
   // email can belong to someone else, so it must never pick a different account.
   const metadataId = m.metadata?.userId?.trim() || null;
@@ -207,9 +221,11 @@ export async function syncMembership(m: Membership) {
   }
   // A second purchase replaces the first: cancel the old Whop membership at the provider, so it stops charging.
   // A late webhook for a membership that a newer one already replaced must never cancel or unseat the new one.
+  // Cancellation calls are collected here and run AFTER the DB transaction commits (see below).
+  let toCancel: string[] = [];
   if (ACTIVE_STATUSES.includes(status)) {
     const old = await db
-      .select({ id: subscriptions.id, priceId: subscriptions.priceId, currentPeriodEnd: subscriptions.currentPeriodEnd })
+      .select({ id: subscriptions.id, priceId: subscriptions.priceId, currentPeriodEnd: subscriptions.currentPeriodEnd, status: subscriptions.status })
       .from(subscriptions)
       .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ACTIVE_STATUSES), ne(subscriptions.id, m.id)));
     const superseded = Boolean(
@@ -217,21 +233,16 @@ export async function syncMembership(m: Membership) {
     );
     if (superseded) {
       // This membership is older than the active one for the same plan: keep it as a closed record only.
+      // Cancel the incoming duplicate at Whop so it stops billing (it stays active there otherwise).
       console.warn(`Whop membership ${m.id} is older than the active membership for plan ${planId}; it was stored as inactive`);
       status = "inactive";
+      toCancel = [m.id];
     } else {
-      // Cancel an old membership only when it ends before the new one, or when it is for a different plan.
+      // Cancel every replaced membership (same plan or different plan), unless it is already canceled/expired.
       // A failed cancel is logged only; the site must still show the membership the user just paid for.
-      for (const row of old) {
-        const older = Boolean(periodEnd && row.currentPeriodEnd && row.currentPeriodEnd < periodEnd);
-        const otherPlan = row.priceId !== planId;
-        if (!older && !otherPlan) continue;
-        try {
-          await whop(`/memberships/${row.id}/cancel`, {});
-        } catch (e) {
-          console.error(`Whop cancel failed for replaced membership ${row.id}`, e);
-        }
-      }
+      toCancel = old
+        .filter((row) => row.status !== "canceled" && row.status !== "expired")
+        .map((row) => row.id);
     }
   }
   const values = {
@@ -268,6 +279,16 @@ export async function syncMembership(m: Membership) {
     await tx.delete(pendingMemberships).where(eq(pendingMemberships.id, m.id));
     if (ACTIVE_STATUSES.includes(status)) await fillDefaultPicks(userId, sitePlan, tx);
   });
+
+  // Cancel the replaced memberships at Whop only after the DB transaction committed, so a DB failure
+  // leaves the old membership active instead of cancelling it without saving the new one.
+  for (const id of toCancel) {
+    try {
+      await whop(`/memberships/${id}/cancel`, {});
+    } catch (e) {
+      console.error(`Whop cancel failed for replaced membership ${id}`, e);
+    }
+  }
 
   // Only a real change emails the customer, so Whop's repeated webhooks don't.
   const wasActive = ACTIVE_STATUSES.includes(before?.status ?? "");
